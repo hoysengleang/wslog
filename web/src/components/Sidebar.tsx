@@ -61,7 +61,7 @@ function TargetRow({ target, active, selected }: { target: TargetInfo; active: b
   const base = useStore((s) => s.info?.proxyBaseUrl);
   const inCapture = useStore((s) => Boolean(s.capture));
   const isAdmin = useStore((s) => s.info?.role === 'admin' && !s.capture);
-  const [chaosOpen, setChaosOpen] = useState(false);
+  const chaosOpen = useStore((s) => s.chaosPanelFor === target.id);
   const openCount = useStore((s) => Object.values(s.connections).filter((c) => c.targetId === target.id && c.status === 'open').length);
   const proxyUrl = proxyUrlFor(base, target) ?? '';
   const { host, path, secure } = splitTargetUrl(target.url);
@@ -85,38 +85,47 @@ function TargetRow({ target, active, selected }: { target: TargetInfo; active: b
           </span>
           {secure && <span className="badge">wss</span>}
           {target.demo && <span className="badge">demo</span>}
+          {/* Status, not a control: stays visible when the row's buttons are hidden. */}
+          {target.chaos && (
+            <span className="target-chaos" title={`Chaos mode on: ${describeChaos(target.chaos)}`}>
+              <IconBolt width={12} height={12} />
+            </span>
+          )}
         </button>
-        {!inCapture && <CopyButton text={proxyUrl} title="Copy proxy URL" className="btn btn-icon" />}
-        {isAdmin && (
-          <button
-            type="button"
-            className={`btn btn-icon${target.chaos ? ' btn-warn' : ''}`}
-            onClick={() => setChaosOpen((o) => !o)}
-            aria-expanded={chaosOpen}
-            title={target.chaos ? `Chaos mode on: ${describeChaos(target.chaos)}` : "Chaos mode: delay, drop, or hold this server's frames"}
-            aria-label={target.chaos ? 'Chaos mode (on)' : 'Chaos mode'}
-          >
-            <IconBolt />
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            type="button"
-            className={`btn btn-icon${remove.armed ? ' btn-danger' : ''}`}
-            onClick={remove.onClick}
-            title={remove.armed ? 'Click again to remove' : 'Remove target'}
-            aria-label={remove.armed ? 'Confirm remove target' : 'Remove target'}
-          >
-            <IconX />
-          </button>
-        )}
+        {/* Shown on hover or focus (always on touch screens), so the URL gets the full width. */}
+        <span className={`target-actions${remove.armed || chaosOpen ? ' pinned' : ''}`}>
+          {!inCapture && <CopyButton text={proxyUrl} title="Copy proxy URL" className="btn btn-icon" />}
+          {isAdmin && (
+            <button
+              type="button"
+              className={`btn btn-icon${target.chaos ? ' btn-warn' : ''}`}
+              onClick={() => actions.toggleChaosPanel(target.id)}
+              aria-expanded={chaosOpen}
+              title={target.chaos ? `Chaos mode on: ${describeChaos(target.chaos)}` : "Chaos mode: delay, drop, or hold this server's frames"}
+              aria-label={target.chaos ? 'Chaos mode (on)' : 'Chaos mode'}
+            >
+              <IconBolt />
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              type="button"
+              className={`btn btn-icon${remove.armed ? ' btn-danger' : ''}`}
+              onClick={remove.onClick}
+              title={remove.armed ? 'Click again to remove' : 'Remove target'}
+              aria-label={remove.armed ? 'Confirm remove target' : 'Remove target'}
+            >
+              <IconX />
+            </button>
+          )}
+        </span>
       </div>
       {remove.armed && (
         <p className="target-confirm" role="status">
           Click ✕ again to remove{openCount ? ` and disconnect ${openCount} open connection${openCount === 1 ? '' : 's'}` : ''}.
         </p>
       )}
-      {chaosOpen && isAdmin && <ChaosPanel target={target} onClose={() => setChaosOpen(false)} />}
+      {chaosOpen && isAdmin && <ChaosPanel target={target} onClose={() => actions.toggleChaosPanel(target.id)} />}
     </li>
   );
 }

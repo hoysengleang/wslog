@@ -49,6 +49,8 @@ export interface DashboardState {
   /** The send panel's content. Kept when the panel is closed, so a half-written message is not lost. */
   composer?: ComposerDraft;
   composerOpen: boolean;
+  /** Target whose chaos panel is open in the sidebar, opened from there or from the toolbar. */
+  chaosPanelFor?: string;
   /** Set while viewing a capture file; the live stream is disconnected meanwhile. */
   capture?: CaptureInfo;
 }
@@ -209,6 +211,8 @@ export const actions = {
     })),
   updateComposer: (patch: Partial<ComposerDraft>) => store.set((s) => (s.composer ? { composer: { ...s.composer, ...patch } } : {})),
   closeComposer: () => store.set({ composerOpen: false }),
+  /** Open the chaos panel of a target, or close it if it is already open. */
+  toggleChaosPanel: (targetId: string | undefined) => store.set((s) => ({ chaosPanelFor: s.chaosPanelFor === targetId ? undefined : targetId })),
   /** Show a capture file instead of live traffic. The caller disconnects the live stream. */
   openCapture: (capture: Capture) =>
     store.set({
@@ -223,6 +227,7 @@ export const actions = {
       filter: {},
       selectedId: undefined,
       composerOpen: false,
+      chaosPanelFor: undefined,
     }),
   /** Back to live: empty everything; the live stream's hello fills it again. */
   closeCapture: () =>

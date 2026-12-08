@@ -15,19 +15,20 @@ export async function loadCaptureFile(file: File): Promise<void> {
   }
 }
 
-export function OpenCaptureButton({ label }: { label?: string }) {
+/** `label` shows a full text button; `short` is a top bar button whose text hides on narrow screens like the others. */
+export function OpenCaptureButton({ label, short }: { label?: string; short?: string }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <button
         type="button"
-        className={label ? 'btn' : 'btn btn-icon'}
+        className={label || short ? 'btn' : 'btn btn-icon'}
         onClick={() => input.current?.click()}
         title="Open a file saved with Export, to look through it here"
         aria-label={label ?? 'Open a saved capture'}
       >
         <IconFolder />
-        {label && <span>{label}</span>}
+        {(label ?? short) && <span>{label ?? short}</span>}
       </button>
       <input
         ref={input}

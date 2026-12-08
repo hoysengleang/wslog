@@ -556,9 +556,50 @@ body.resizing {
 }
 
 .target-line {
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+/* Row buttons overlay the end of the line on hover or focus, so the URL can use the full width. */
+.target-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--bg-hover);
+  opacity: 0;
+}
+
+.target-item:hover .target-actions,
+.target-actions:focus-within,
+.target-actions.pinned {
+  opacity: 1;
+}
+
+.target-item.active .target-actions {
+  background: var(--bg-active);
+}
+
+/* No hover on touch screens: keep the buttons in the row. */
+@media (hover: none) {
+  .target-actions {
+    position: static;
+    padding-left: 0;
+    background: none;
+    opacity: 1;
+  }
+}
+
+.target-chaos {
+  display: inline-flex;
+  flex: none;
+  color: var(--warn);
 }
 
 .target-item .side-item-main {

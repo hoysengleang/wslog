@@ -1,7 +1,7 @@
 import type { Direction } from '../../../src/shared/protocol';
 import { formatCount, shortId } from '../lib/format';
 import { actions, useStore } from '../state/store';
-import { IconArrowDown, IconSearch, IconSend, IconX } from './icons';
+import { IconArrowDown, IconBolt, IconSearch, IconSend, IconX } from './icons';
 
 const DIRECTIONS: Array<{ value: Direction | undefined; label: string; title: string }> = [
   { value: undefined, label: 'All', title: 'Both directions' },
@@ -20,6 +20,9 @@ export function Toolbar({ shown, follow, onFollow }: Props) {
   const total = useStore((s) => s.messages.length);
   const canSend = useStore((s) => s.info?.role === 'admin' && !s.capture);
   const composerOpen = useStore((s) => s.composerOpen);
+  // Chaos applies to one target: the one being looked at, else the one whose proxy URL is shown.
+  const chaosTarget = useStore((s) => s.targets.find((t) => t.id === (s.filter.targetId ?? s.activeTargetId)));
+  const chaosOpen = useStore((s) => s.chaosPanelFor !== undefined && s.chaosPanelFor === chaosTarget?.id);
 
   return (
     <div className="toolbar">
@@ -65,6 +68,19 @@ export function Toolbar({ shown, follow, onFollow }: Props) {
         <button type="button" className="btn btn-small" onClick={onFollow} title="Jump to newest and follow">
           <IconArrowDown />
           <span>Latest</span>
+        </button>
+      )}
+
+      {canSend && chaosTarget && (
+        <button
+          type="button"
+          className={`btn btn-small${chaosOpen ? ' active' : ''}${chaosTarget.chaos ? ' btn-warn' : ''}`}
+          aria-expanded={chaosOpen}
+          onClick={() => actions.toggleChaosPanel(chaosTarget.id)}
+          title={`Chaos mode for ${chaosTarget.url}: delay, drop, or hold its frames`}
+        >
+          <IconBolt width={13} height={13} />
+          <span>{chaosTarget.chaos ? 'Chaos on' : 'Chaos'}</span>
         </button>
       )}
 

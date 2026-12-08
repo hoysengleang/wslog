@@ -83,3 +83,28 @@ test('the panel does not send a fractional delay, and Cancel changes nothing', a
   expect(wslog.ctx.targets.get(target.id)!.chaos).toBeUndefined();
   await expect(page.locator('.banner-chaos')).toHaveCount(0);
 });
+
+test('the toolbar Chaos button opens the panel for the target in view; the banner says what hold is doing', async ({ page, wslog, upstream }) => {
+  const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
+  const app = await connectApp(wslog.proxyUrl(target));
+  app.send('x');
+  await page.goto(wslog.url);
+
+  const toolbarChaos = page.locator('.toolbar').getByRole('button', { name: 'Chaos' });
+  await toolbarChaos.click();
+  const form = page.getByRole('form', { name: `Chaos mode for ${target.url}` });
+  await expect(form).toBeVisible();
+  await expect(toolbarChaos).toHaveAttribute('aria-expanded', 'true');
+  await form.getByLabel(/^Hold/).check();
+  await form.getByRole('button', { name: 'Apply' }).click();
+
+  await expect(page.locator('.banner-chaos')).toContainText('1 open connection stalled. Held messages appear here when released.');
+  await expect(page.locator('.toolbar').getByRole('button', { name: 'Chaos on' })).toBeVisible();
+  // While the row's buttons are hidden, the target still shows that chaos is on.
+  await expect(page.locator('.target-item .target-chaos')).toBeVisible();
+  // A held connection does not even see the app close (nothing is read), so cut it to end it.
+  await page.locator('.conn-item').getByRole('button', { name: 'Cut connection' }).click();
+  await page.locator('.conn-item').getByRole('button', { name: 'Confirm cut connection' }).click();
+  await expect(page.locator('.banner-chaos')).toContainText('No open connections.');
+  expect((await app.closed).code).toBe(1006);
+});
