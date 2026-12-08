@@ -59,7 +59,7 @@
     "prepublishOnly": "npm run check && npm run build"
   },
   "dependencies": {
-    "ws": "^8.22.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
