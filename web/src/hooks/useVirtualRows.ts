@@ -27,35 +27,39 @@ export function useVirtualRows({ count, rowHeight, overscan = 12, follow, onFoll
     return () => observer.disconnect();
   }, []);
 
+  const totalHeight = count * rowHeight;
+  // While following, the position is known: the bottom. Deriving it (instead of reading
+  // scrollHeight back and storing it) saves a forced layout and a second render per batch.
+  const top = follow ? Math.max(0, totalHeight - height) : scrollTop;
+
   // Stick to the bottom as rows arrive.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !follow) return;
-    el.scrollTop = el.scrollHeight;
-    setScrollTop(el.scrollTop);
-  }, [count, follow, height]);
+    if (el && follow) el.scrollTop = top;
+  }, [follow, top]);
 
   const onScroll = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    setScrollTop(el.scrollTop);
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight;
     if (atBottom !== follow) onFollowChange(atBottom);
+    // At the bottom while following, `top` is derived; only a position away from it needs storing.
+    if (!atBottom || !follow) setScrollTop(el.scrollTop);
   }, [follow, onFollowChange, rowHeight]);
 
   const scrollToIndex = useCallback(
     (index: number) => {
       const el = ref.current;
       if (!el) return;
-      const top = index * rowHeight;
-      if (top < el.scrollTop) el.scrollTop = top;
-      else if (top + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = top + rowHeight - el.clientHeight;
+      const rowTop = index * rowHeight;
+      if (rowTop < el.scrollTop) el.scrollTop = rowTop;
+      else if (rowTop + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = rowTop + rowHeight - el.clientHeight;
     },
     [rowHeight],
   );
 
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const end = Math.min(count, Math.ceil((scrollTop + height) / rowHeight) + overscan);
+  const start = Math.max(0, Math.floor(top / rowHeight) - overscan);
+  const end = Math.min(count, Math.ceil((top + height) / rowHeight) + overscan);
 
-  return { ref, onScroll, start, end, totalHeight: count * rowHeight, scrollToIndex };
+  return { ref, onScroll, start, end, totalHeight, scrollToIndex };
 }

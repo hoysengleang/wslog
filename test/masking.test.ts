@@ -56,6 +56,28 @@ describe('createMasker', () => {
     expect(masker.text(input)).toBe(`{"token":"${MASK}","userId":12345678901234567890,"f":0.1000000000000000055511151231257827,"n":-0}`);
   });
 
+  it('still masks a key spelled with a JSON escape, which the fast path cannot see by name', () => {
+    expect(JSON.parse(masker.text('{"\\u0074oken":"secret","a":1}'))).toEqual({ token: MASK, a: 1 });
+    const nested = JSON.stringify({ data: '{"\\u0070assword":"hunter2"}' });
+    expect(masker.text(nested)).not.toContain('hunter2');
+  });
+
+  it('matches field names in any case, in JSON and in plain text', () => {
+    expect(masker.text('TOKEN=abc&x=1')).toBe(`TOKEN=${MASK}&x=1`);
+    expect(JSON.parse(masker.text('{"ToKeN":"abc"}'))).toEqual({ ToKeN: MASK });
+  });
+
+  it('returns text without any field name exactly as it came, without parsing it', () => {
+    const input = '{ "user": "ada",   "note": "nothing secret here", "n": 12345678901234567890 }';
+    expect(masker.text(input)).toBe(input);
+    expect(masker.text('plain words only')).toBe('plain words only');
+  });
+
+  it('keeps the original text when a masked field already held the mask', () => {
+    const input = `{ "token": "${MASK}",  "a": 1 }`;
+    expect(masker.text(input)).toBe(input);
+  });
+
   it('stays linear on hostile input, so one message cannot stall the proxy', () => {
     const hostile = [
       '\\'.repeat(200_000) + '"token"',

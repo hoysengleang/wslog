@@ -94,3 +94,33 @@ test('reloading during busy traffic never shows a message twice', async ({ page,
     app.ws.close();
   }
 });
+
+test('the table follows new messages; scrolling up stops that until "Latest"', async ({ page, wslog, upstream }) => {
+  const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
+  const app = await connectApp(wslog.proxyUrl(target));
+  for (let i = 1; i <= 150; i++) app.send(`row ${i}`);
+  await page.goto(wslog.url);
+  // What the app sent, and the server's echo of it (the newest rows are echoes: they come after the burst).
+  const sent = (n: number) => page.locator('.table-row').filter({ has: page.locator('.col-preview', { hasText: new RegExp(`^row ${n}$`) }) });
+  const echo = (n: number) => page.locator('.table-row', { hasText: `"data":"row ${n}"` });
+  await expect(echo(150)).toBeInViewport();
+
+  app.send('row 151');
+  await expect(echo(151)).toBeInViewport(); // still following
+
+  // Scroll to the top, as a user would (a string: no DOM types in this tsconfig).
+  await page.evaluate("document.querySelector('.table-body').scrollTop = 0");
+  await expect(page.getByRole('button', { name: 'Latest' })).toBeVisible();
+  await expect(sent(1)).toBeInViewport();
+
+  for (let i = 152; i <= 160; i++) app.send(`row ${i}`);
+  await expect(page.locator('.toolbar-count')).toContainText('320'); // arrived
+  await expect(sent(1)).toBeInViewport(); // the view stayed where the user put it
+
+  await page.getByRole('button', { name: 'Latest' }).click();
+  await expect(echo(160)).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Latest' })).toHaveCount(0);
+  app.send('row 161');
+  await expect(echo(161)).toBeInViewport(); // following again
+  app.ws.close();
+});
