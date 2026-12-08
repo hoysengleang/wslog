@@ -35,7 +35,7 @@ test('chaos mode from the sidebar: drop frames, see them marked, turn it off fro
   app.ws.close();
 });
 
-test('hold queues frames until released, then they arrive in order', async ({ page, wslog, upstream }) => {
+test('hold stalls frames in the network until released, then they arrive in order', async ({ page, wslog, upstream }) => {
   const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
   const app = await connectApp(wslog.proxyUrl(target));
   const appGot: string[] = [];
@@ -45,21 +45,23 @@ test('hold queues frames until released, then they arrive in order', async ({ pa
   await page.getByRole('button', { name: 'Chaos mode' }).click();
   const form = page.getByRole('form', { name: /Chaos mode for/ });
   await form.getByLabel('Applies to').selectOption('in');
-  await form.getByLabel(/Hold frames/).check();
+  await form.getByLabel(/^Hold/).check();
   await form.getByRole('button', { name: 'Apply' }).click();
   await expect(page.locator('.banner-chaos')).toContainText('holding (server → app)');
 
   for (const word of ['one', 'two', 'three']) app.send(word);
-  // Recorded as they pass through wslog, but held back from the app.
-  await expect(page.locator('.table-row', { hasText: '"data":"three"' })).toBeVisible();
+  // The app's frames pass; the server's echoes wait in the network, so neither the app nor the table has them.
+  await expect(page.locator('.table-row', { hasText: '↑ out' }).filter({ hasText: 'three' })).toHaveCount(1);
   await page.waitForTimeout(200);
   expect(appGot).toEqual([]);
+  await expect(page.locator('.table-row', { hasText: '"echo"' })).toHaveCount(0);
 
   // Turning it off from the panel releases them.
   await page.getByRole('button', { name: 'Chaos mode (on)' }).click();
   await page.getByRole('form', { name: /Chaos mode for/ }).getByRole('button', { name: 'Turn off' }).click();
   await expect.poll(() => appGot.length).toBe(3);
   expect(appGot.map((m) => (JSON.parse(m) as { data: string }).data)).toEqual(['one', 'two', 'three']);
+  await expect(page.locator('.table-row', { hasText: '"echo"' })).toHaveCount(3); // recorded once released
   app.ws.close();
 });
 

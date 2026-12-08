@@ -73,7 +73,7 @@ export function ChaosPanel({ target, onClose }: { target: TargetInfo; onClose():
       </div>
       <label className="chaos-hold">
         <input type="checkbox" checked={form.hold} onChange={(e) => set({ hold: e.target.checked })} />
-        <span>Hold frames: deliver nothing until this is turned off</span>
+        <span>Hold: stall the connection (messages and pings wait in the network) until this is turned off</span>
       </label>
       {error && (
         <p className="form-error" role="alert">

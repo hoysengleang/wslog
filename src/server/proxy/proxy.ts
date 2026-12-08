@@ -39,8 +39,18 @@ interface Bridge {
   drop(): void;
   /** Throws `ProxyError` 409 when the receiving side is already closing. */
   inject(direction: Direction, data: Buffer, isBinary: boolean): PipeOutcome;
-  /** Chaos settings changed: release frames that are now due. */
+  /** Chaos settings changed: pause or resume reading for hold, and release frames that are now due. */
   kick(): void;
+}
+
+/**
+ * Hold stops reading from a socket, as a stalled network would: frames and
+ * pings wait unread in TCP, so nothing answers the pings. wslog's own pong
+ * handling (and ws's protection in it) is never bypassed.
+ */
+function setReading(ws: WebSocket, reading: boolean): void {
+  if (!reading && !ws.isPaused) ws.pause();
+  else if (reading && ws.isPaused) ws.resume();
 }
 
 /** TLS errors that `--insecure` would get past. */
@@ -170,6 +180,18 @@ export class WebSocketProxy {
     const toServer = new FramePipe(sendTo(upstream), chaos('out'), Math.random, this.budget);
     const toClient = new FramePipe(sendTo(client), chaos('in'), Math.random, this.budget);
 
+    // Hold on `out` stalls what the app sends; hold on `in` stalls what the server sends.
+    const applyHold = () => {
+      setReading(client, !chaos('out')()?.hold);
+      setReading(upstream, !chaos('in')()?.hold);
+    };
+    /** A closing connection is no longer stalled, so close handshakes can complete. */
+    const releaseHold = () => {
+      setReading(client, true);
+      setReading(upstream, true);
+    };
+    applyHold();
+
     // Forward first, then record: recording (masking, storage) must never delay traffic.
     client.on('message', (data, isBinary) => {
       const buffer = toBuffer(data);
@@ -188,6 +210,7 @@ export class WebSocketProxy {
       targetId,
       close: (why) => {
         closedByProxy = true;
+        releaseHold();
         client.close(1001, why);
         upstream.close(1001, why);
       },
@@ -203,6 +226,7 @@ export class WebSocketProxy {
         return (direction === 'out' ? toServer : toClient).push(data, isBinary, true);
       },
       kick: () => {
+        applyHold();
         toServer.kick();
         toClient.kick();
       },
@@ -211,6 +235,7 @@ export class WebSocketProxy {
     const onClose = (side: 'client' | 'server', other: WebSocket) => (code: number, reason: Buffer) => {
       this.sockets.delete(side === 'client' ? client : upstream);
       this.bridges.delete(connectionId);
+      releaseHold();
       const [toClosed, toOther] = side === 'client' ? [toClient, toServer] : [toServer, toClient];
       toClosed.dispose();
       toOther.close(() => {
@@ -283,6 +308,7 @@ export class WebSocketProxy {
 
   /** Close every proxied connection (server shutdown). */
   closeAll(): void {
+    for (const ws of this.sockets) setReading(ws, true); // a held socket would otherwise wait 30 s for the close reply
     for (const ws of this.sockets) ws.close(1001, 'wslog shutting down');
     this.sockets.clear();
   }
