@@ -1184,6 +1184,223 @@ mark {
   border-color: var(--danger);
 }
 
+/* ---------- 0.2: send, chaos, captures ---------- */
+
+.badge-warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.btn.active {
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+
+.btn-icon.btn-warn {
+  color: var(--warn);
+}
+
+.banner-capture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  background: color-mix(in srgb, var(--out) 16%, var(--bg));
+}
+
+.banner-chaos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.banner-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.banner-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 10px;
+  line-height: 15px;
+  vertical-align: 1px;
+}
+
+.row-tag-dropped {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.table-row.row-dropped .col-preview {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent);
+}
+
+.table-row.row-dropped .col-preview .row-tag {
+  text-decoration: none;
+}
+
+.dir-dropped {
+  color: var(--danger);
+}
+
+.detail-tab-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* The cut button sits on the connection row, outside its main button. */
+.conn-item .conn-cut {
+  flex: none;
+  align-self: flex-start;
+  margin: 4px 2px 0 0;
+  opacity: 0.6;
+}
+
+.conn-item:hover .conn-cut,
+.conn-item .conn-cut:focus-visible,
+.conn-item .conn-cut.btn-danger {
+  opacity: 1;
+}
+
+.chaos-panel {
+  flex-basis: 100%;
+  margin: 2px 4px 8px;
+  padding: 8px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.chaos-intro {
+  margin: 0 0 8px;
+}
+
+.chaos-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chaos-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chaos-field .input {
+  width: 100%;
+  height: 26px;
+  font-size: 12px;
+}
+
+.chaos-hold {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.chaos-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.composer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45%;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.composer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.composer-head h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.composer-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-field select {
+  max-width: 240px;
+  height: 26px;
+  font-size: 12px;
+}
+
+.composer-close {
+  margin-left: auto;
+}
+
+.composer .notice {
+  margin: 0;
+}
+
+.composer-input {
+  flex: 1;
+  min-height: 72px;
+  width: 100%;
+  padding: 8px;
+  resize: vertical;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 8px;
+}
+
+.composer-hint {
+  margin-right: auto;
+  font-size: 11px;
+}
+
+.composer-foot .form-error {
+  flex-basis: auto;
+}
+
+/* Keep toasts off the Send button while the panel is open. */
+.app:has(.composer) .toasts {
+  bottom: 64px;
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1200px) {

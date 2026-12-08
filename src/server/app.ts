@@ -44,6 +44,7 @@ export async function createWslog(options: CreateWslogOptions = {}): Promise<Wsl
   const recorder = new Recorder({ store, bus, connections, maxPayloadBytes: config.maxPayloadBytes });
   recorder.use(maskingTransform(masker));
   const router = new Router();
+  const proxy = new WebSocketProxy({ connections, recorder, masker, logger, targets, insecure: config.insecure });
 
   // `httpServer` is created below; this is only called once it exists.
   const port = () => (httpServer.address() as AddressInfo | null)?.port ?? config.port;
@@ -69,6 +70,7 @@ export async function createWslog(options: CreateWslogOptions = {}): Promise<Wsl
     masker,
     router,
     demo,
+    proxy,
     port,
   };
 
@@ -81,8 +83,10 @@ export async function createWslog(options: CreateWslogOptions = {}): Promise<Wsl
   if (config.targetsFile) persistTargets(targets, bus, config.targetsFile, logger);
   for (const url of config.targets) targets.add(url);
 
-  const proxy = new WebSocketProxy({ connections, recorder, masker, logger });
-  bus.on('targets', (list) => proxy.closeRemovedTargets(list));
+  bus.on('targets', (list) => {
+    proxy.closeRemovedTargets(list);
+    proxy.applyChaos();
+  });
   const live = new LiveHub(ctx);
   const httpServer = createHttpServer({ ctx, proxy, live, webRoot: resolve(config.webRoot ?? defaultWebRoot) });
 

@@ -5,8 +5,9 @@ import { useConfirm } from '../hooks/useConfirm';
 import { proxyUrlFor } from '../hooks/useProxyUrl';
 import { describeClose, displayPath, formatCount, shortId, splitTargetUrl } from '../lib/format';
 import { actions, showsTraffic, useStore } from '../state/store';
+import { ChaosPanel, describeChaos } from './Chaos';
 import { CopyButton } from './CopyButton';
-import { IconPlus, IconX } from './icons';
+import { IconBolt, IconCut, IconPlus, IconX } from './icons';
 import { Sparkline } from './Sparkline';
 import { TargetForm } from './TargetForm';
 
@@ -22,7 +23,8 @@ export function Sidebar() {
 function TargetsList() {
   const targets = useStore((s) => s.targets);
   const selected = useStore((s) => s.filter.targetId);
-  const isAdmin = useStore((s) => s.info?.role === 'admin');
+  // A capture is a recording: nothing in it can be changed.
+  const isAdmin = useStore((s) => s.info?.role === 'admin' && !s.capture);
   const hasTraffic = useStore(showsTraffic);
   const [adding, setAdding] = useState(false);
   if (!hasTraffic || (!targets.length && !isAdmin)) return null;
@@ -57,7 +59,9 @@ function TargetsList() {
 
 function TargetRow({ target, active, selected }: { target: TargetInfo; active: boolean; selected: boolean }) {
   const base = useStore((s) => s.info?.proxyBaseUrl);
-  const isAdmin = useStore((s) => s.info?.role === 'admin');
+  const inCapture = useStore((s) => Boolean(s.capture));
+  const isAdmin = useStore((s) => s.info?.role === 'admin' && !s.capture);
+  const [chaosOpen, setChaosOpen] = useState(false);
   const openCount = useStore((s) => Object.values(s.connections).filter((c) => c.targetId === target.id && c.status === 'open').length);
   const proxyUrl = proxyUrlFor(base, target) ?? '';
   const { host, path, secure } = splitTargetUrl(target.url);
@@ -82,7 +86,19 @@ function TargetRow({ target, active, selected }: { target: TargetInfo; active: b
           {secure && <span className="badge">wss</span>}
           {target.demo && <span className="badge">demo</span>}
         </button>
-        <CopyButton text={proxyUrl} title="Copy proxy URL" className="btn btn-icon" />
+        {!inCapture && <CopyButton text={proxyUrl} title="Copy proxy URL" className="btn btn-icon" />}
+        {isAdmin && (
+          <button
+            type="button"
+            className={`btn btn-icon${target.chaos ? ' btn-warn' : ''}`}
+            onClick={() => setChaosOpen((o) => !o)}
+            aria-expanded={chaosOpen}
+            title={target.chaos ? `Chaos mode on: ${describeChaos(target.chaos)}` : "Chaos mode: delay, drop, or hold this server's frames"}
+            aria-label={target.chaos ? 'Chaos mode (on)' : 'Chaos mode'}
+          >
+            <IconBolt />
+          </button>
+        )}
         {isAdmin && (
           <button
             type="button"
@@ -100,6 +116,7 @@ function TargetRow({ target, active, selected }: { target: TargetInfo; active: b
           Click ✕ again to remove{openCount ? ` and disconnect ${openCount} open connection${openCount === 1 ? '' : 's'}` : ''}.
         </p>
       )}
+      {chaosOpen && isAdmin && <ChaosPanel target={target} onClose={() => setChaosOpen(false)} />}
     </li>
   );
 }
@@ -112,6 +129,7 @@ function ConnectionsList() {
   const selected = useStore((s) => s.filter.connectionId);
   const targetId = useStore((s) => s.filter.targetId);
   const messages = useStore((s) => s.messages);
+  const canCut = useStore((s) => s.info?.role === 'admin' && !s.capture);
 
   const connections = useMemo(
     () =>
@@ -156,11 +174,30 @@ function ConnectionsList() {
               </span>
               {c.error && <span className="conn-error">{c.error}</span>}
             </button>
+            {canCut && c.status === 'open' && <CutButton id={c.id} />}
           </li>
         ))}
       </ul>
       {!connections.length && <p className="side-empty muted">No clients yet. Connect your app to the proxy URL.</p>}
     </section>
+  );
+}
+
+/** Cut a connection like a lost network (1006), to test the app's reconnect. Two clicks. */
+function CutButton({ id }: { id: string }) {
+  const cut = useConfirm(() => {
+    api.disconnect(id, { mode: 'drop' }).catch((err: unknown) => actions.toast((err as Error).message, 'error'));
+  });
+  return (
+    <button
+      type="button"
+      className={`btn btn-icon conn-cut${cut.armed ? ' btn-danger' : ''}`}
+      onClick={cut.onClick}
+      title={cut.armed ? 'Click again to cut it' : 'Cut this connection like a lost network (1006), to test reconnects'}
+      aria-label={cut.armed ? 'Confirm cut connection' : 'Cut connection'}
+    >
+      <IconCut />
+    </button>
   );
 }
 

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createMatcher, isEmptyFilter } from '../../src/shared/filter';
 import { api, ApiError } from './api/client';
 import { connectLive } from './api/live';
+import { CaptureBanner, loadCaptureFile } from './components/CaptureControls';
+import { ChaosBanner } from './components/Chaos';
+import { Composer } from './components/Composer';
 import { DetailPane } from './components/DetailPane';
 import { Onboarding, WaitingForTraffic } from './components/EmptyState';
 import { Sidebar } from './components/Sidebar';
@@ -14,7 +17,9 @@ import { actions, applyLiveEvent, showsTraffic, useStore } from './state/store';
 
 export function App() {
   const [denied, setDenied] = useState(false);
-  useEffect(() => connectLive({ onEvent: applyLiveEvent, onStatus: actions.setStatus }), []);
+  const inCapture = useStore((s) => Boolean(s.capture));
+  // Viewing a capture disconnects the live stream; going back reconnects, and its hello refills everything.
+  useEffect(() => (inCapture ? undefined : connectLive({ onEvent: applyLiveEvent, onStatus: actions.setStatus })), [inCapture]);
   // The live socket cannot report *why* it failed, so probe the API once.
   useEffect(() => {
     api.info().catch((err: unknown) => setDenied(err instanceof ApiError && (err.status === 401 || err.status === 403)));
@@ -48,9 +53,23 @@ export function App() {
   }
 
   return (
-    <div className={`app${status === 'live' ? '' : ' offline'}`}>
+    <div
+      className={`app${status === 'reconnecting' && !inCapture ? ' offline' : ''}`}
+      // Drop an exported file anywhere to open it.
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+        e.preventDefault();
+        void loadCaptureFile(file);
+      }}
+    >
       <TopBar />
-      {status !== 'live' && <div className="banner">Connection to wslog lost. Reconnecting… What you see may be out of date.</div>}
+      {status === 'reconnecting' && !inCapture && <div className="banner">Connection to wslog lost. Reconnecting… What you see may be out of date.</div>}
+      <CaptureBanner />
+      {!inCapture && <ChaosBanner />}
       <div className={`layout${hasSelection ? ' with-detail' : ''}${showSidebar ? '' : ' no-sidebar'}`}>
         {showSidebar && <Sidebar />}
         <main className="traffic">{hasTraffic ? <Traffic /> : <Onboarding />}</main>
@@ -67,6 +86,8 @@ function Traffic() {
   const filter = useStore((s) => s.filter);
   const paused = useStore((s) => s.paused);
   const heldCount = useStore((s) => s.held.length);
+  const inCapture = useStore((s) => Boolean(s.capture));
+  const composer = useStore((s) => (s.info?.role === 'admin' && !s.capture ? s.composer : undefined));
   const [follow, setFollow] = useState(true);
   const onFollowChange = useCallback((f: boolean) => setFollow(f), []);
   const { connectionId, targetId } = filter;
@@ -100,7 +121,11 @@ function Traffic() {
           </button>
         </div>
       )}
-      {!hasTraffic ? (
+      {!hasTraffic && inCapture ? (
+        <div className="empty">
+          <p className="muted">This capture has no messages for this target.</p>
+        </div>
+      ) : !hasTraffic ? (
         <WaitingForTraffic />
       ) : visible.length === 0 ? (
         <div className="empty">
@@ -109,6 +134,7 @@ function Traffic() {
       ) : (
         <TrafficTable rows={rows} follow={follow} onFollowChange={onFollowChange} />
       )}
+      {composer && <Composer draft={composer} />}
     </>
   );
 }

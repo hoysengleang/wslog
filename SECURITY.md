@@ -6,7 +6,8 @@ wslog sees everything that passes through it, often including tokens and persona
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | ✅ |
+| 0.2.x | ✅ |
+| 0.1.x | ❌ (upgrade to 0.2; there are no breaking changes) |
 
 ## Reporting a vulnerability
 

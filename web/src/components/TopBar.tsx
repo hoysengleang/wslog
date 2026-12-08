@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useConfirm } from '../hooks/useConfirm';
 import { useProxyUrl } from '../hooks/useProxyUrl';
 import { actions, showsTraffic, store, useStore } from '../state/store';
+import { OpenCaptureButton } from './CaptureControls';
 import { CopyButton } from './CopyButton';
 import { IconDownload, IconPause, IconPlay, IconShare, IconTrash } from './icons';
 import { ShareDialog } from './ShareDialog';
@@ -17,6 +18,8 @@ export function TopBar() {
   const proxyUrl = useProxyUrl();
   const targetUrl = useStore((s) => s.targets.find((t) => t.id === s.activeTargetId)?.url);
   const [shareOpen, setShareOpen] = useState(false);
+  const inCapture = useStore((s) => Boolean(s.capture));
+  const insecureTls = useStore((s) => s.info?.insecureTls);
   const isAdmin = role === 'admin';
 
   const clear = useConfirm(() => {
@@ -37,9 +40,14 @@ export function TopBar() {
         <span className="brand-name">wslog</span>
         {version && <span className="brand-version">v{version}</span>}
         {role === 'viewer' && <span className="badge">read-only</span>}
+        {insecureTls && (
+          <span className="badge badge-warn" title="Started with --insecure: certificates of wss:// servers are not checked">
+            TLS unchecked
+          </span>
+        )}
       </div>
 
-      {proxyUrl && (
+      {proxyUrl && !inCapture && (
         <div className="proxy-pill" title={`Use this URL in your app instead of ${targetUrl ?? 'the real server'}`}>
           <span className="proxy-label">Proxy</span>
           <code className="mono">{proxyUrl}</code>
@@ -47,7 +55,13 @@ export function TopBar() {
         </div>
       )}
 
-      {hasTraffic && <div className="topbar-actions">
+      {inCapture && (
+        <div className="topbar-actions">
+          <OpenCaptureButton />
+        </div>
+      )}
+      {hasTraffic && !inCapture && <div className="topbar-actions">
+        <OpenCaptureButton />
         <button type="button" className={`btn ${paused ? 'btn-warn' : ''}`} onClick={actions.togglePause}>
           {paused ? <IconPlay /> : <IconPause />}
           <span>{paused ? `Resume${heldCount ? ` (${heldCount})` : ''}` : 'Pause'}</span>

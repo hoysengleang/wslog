@@ -28,6 +28,52 @@ export interface MessageRecord {
    * transport; fetch `GET /api/messages/:id` for the stored version.
    */
   partial?: boolean;
+  /** Sent from the wslog dashboard (or API), not by the app or the server. */
+  injected?: boolean;
+  /** Chaos mode dropped it: recorded, but never delivered. */
+  dropped?: boolean;
+}
+
+/**
+ * Chaos mode for one target: make the network worse on purpose, to see how
+ * the app copes. Applies to new and already-open connections.
+ */
+export interface ChaosSettings {
+  /** Added delay per frame, in ms. Frames stay in order. */
+  latencyMs: number;
+  /** Extra random delay, 0 to this many ms, per frame. */
+  jitterMs: number;
+  /** Share of frames dropped, 0 to 100. */
+  dropPercent: number;
+  /** Queue frames instead of delivering them, until hold is turned off. */
+  hold: boolean;
+  /** Which frames are affected: `out` (app → server), `in` (server → app), or both. */
+  direction: Direction | 'both';
+}
+
+export const CHAOS_LIMITS = { maxDelayMs: 60_000 } as const;
+
+/** `POST /api/connections/:id/send` body. */
+export interface SendRequest {
+  /** `out` sends to the server as if the app sent it; `in` sends to the app as if the server did. */
+  direction: Direction;
+  /** Text, or base64 when `kind` is `binary`. */
+  payload: string;
+  kind?: PayloadKind;
+}
+
+/** `POST /api/connections/:id/send` answer. */
+export interface SendResult {
+  /** The recorded message, unless a plugin dropped the record. */
+  id?: number;
+  /** Chaos mode is delaying or holding this direction, so it was queued rather than sent. */
+  queued: boolean;
+}
+
+/** `POST /api/connections/:id/close` body. */
+export interface CloseRequest {
+  /** `close`: a clean close (1001) to both sides. `drop`: cut both sockets with no close frame, like a lost network (1006). */
+  mode?: 'close' | 'drop';
 }
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed' | 'error';
@@ -70,6 +116,8 @@ export interface TargetInfo {
   /** e.g. `/p/3f9a1c2b` — combine with `AppInfo.proxyBaseUrl`. */
   proxyPath: string;
   demo?: boolean;
+  /** Set while chaos mode is on for this target. Never saved: a restart turns it off. */
+  chaos?: ChaosSettings;
 }
 
 /** `POST /api/targets` answer. */
@@ -90,6 +138,8 @@ export interface AppInfo {
   maxMessages: number;
   storage: string;
   demoRunning: boolean;
+  /** Started with `--insecure`: certificates of wss:// servers are not checked. */
+  insecureTls: boolean;
 }
 
 /** Events pushed to dashboards over `/api/live`. */

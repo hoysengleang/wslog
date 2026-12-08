@@ -1,13 +1,14 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import WebSocket, { WebSocketServer, type RawData } from 'ws';
-import type { ConnectionFailure, TargetInfo } from '../../shared/protocol.js';
+import type { ConnectionFailure, Direction, TargetInfo } from '../../shared/protocol.js';
 import type { ConnectionRegistry } from '../connections.js';
 import type { Masker } from '../masking.js';
 import type { Recorder } from '../recorder.js';
-import { buildUpstreamUrl } from '../targets.js';
+import { buildUpstreamUrl, type TargetRegistry } from '../targets.js';
 import type { Logger } from '../util/logger.js';
 import { rejectUpgrade } from '../http/upgrade.js';
+import { chaosFor, FramePipe, type PipeOutcome } from './chaos.js';
 import { forwardHeaders, parseProtocols } from './headers.js';
 
 export interface ProxyDeps {
@@ -15,8 +16,41 @@ export interface ProxyDeps {
   recorder: Recorder;
   masker: Masker;
   logger: Logger;
+  /** Chaos settings are read from here on every frame, so changes apply to open connections. */
+  targets: TargetRegistry;
+  /** Accept wss:// servers whose certificate cannot be verified (self-signed, expired, wrong host). */
+  insecure?: boolean;
   handshakeTimeoutMs?: number;
 }
+
+export class ProxyError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+interface Bridge {
+  targetId: string;
+  close(reason: string): void;
+  /** Cut both sockets without a close frame, like a lost network. */
+  drop(): void;
+  inject(direction: Direction, data: Buffer, isBinary: boolean): PipeOutcome;
+  /** Chaos settings changed: release frames that are now due. */
+  kick(): void;
+}
+
+/** TLS errors that `--insecure` would get past. */
+const CERT_ERRORS = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'CERT_HAS_EXPIRED',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
 
 /**
  * Bridges a client WebSocket to its target server and records every frame.
@@ -30,7 +64,7 @@ export class WebSocketProxy {
   private readonly selectedProtocol = new WeakMap<IncomingMessage, string>();
   private readonly sockets = new Set<WebSocket>();
   /** Open bridges by connection id, so removing a target can disconnect its apps. */
-  private readonly bridges = new Map<string, { targetId: string; close(reason: string): void }>();
+  private readonly bridges = new Map<string, Bridge>();
 
   constructor(private readonly deps: ProxyDeps) {
     this.wss = new WebSocketServer({
@@ -56,6 +90,7 @@ export class WebSocketProxy {
       headers: forwardHeaders(req),
       handshakeTimeout: this.deps.handshakeTimeoutMs ?? 10_000,
       followRedirects: false,
+      rejectUnauthorized: !this.deps.insecure,
     });
     upstream.binaryType = 'nodebuffer';
     let settled = false;
@@ -84,8 +119,10 @@ export class WebSocketProxy {
       upstream.terminate();
     });
 
-    upstream.on('error', (err) => {
-      if (!settled) fail(502, `Could not reach ${masker.url(upstreamUrl)}: ${err.message}`, 'unreachable');
+    upstream.on('error', (err: NodeJS.ErrnoException) => {
+      if (settled) return;
+      const hint = !this.deps.insecure && err.code && CERT_ERRORS.has(err.code) ? ' (start wslog with --insecure to accept it)' : '';
+      fail(502, `Could not reach ${masker.url(upstreamUrl)}: ${err.message}${hint}`, 'unreachable');
     });
 
     upstream.once('open', () => {
@@ -122,16 +159,24 @@ export class WebSocketProxy {
     this.sockets.add(upstream);
     connections.update(connectionId, { status: 'open', protocol: upstream.protocol || undefined });
 
+    const sendTo = (ws: WebSocket) => (data: Buffer, isBinary: boolean) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: isBinary });
+    };
+    // One pipe per direction. Without chaos it sends at once; with chaos it may drop, delay, or hold.
+    const chaos = (direction: Direction) => () => chaosFor(this.deps.targets.get(targetId)?.chaos, direction);
+    const toServer = new FramePipe(sendTo(upstream), chaos('out'));
+    const toClient = new FramePipe(sendTo(client), chaos('in'));
+
     // Forward first, then record: recording (masking, storage) must never delay traffic.
     client.on('message', (data, isBinary) => {
       const buffer = toBuffer(data);
-      if (upstream.readyState === WebSocket.OPEN) upstream.send(buffer, { binary: isBinary });
-      recorder.record({ connectionId, targetId, direction: 'out', data: buffer, isBinary });
+      const outcome = toServer.push(buffer, isBinary);
+      recorder.record({ connectionId, targetId, direction: 'out', data: buffer, isBinary, dropped: outcome === 'dropped' });
     });
     upstream.on('message', (data, isBinary) => {
       const buffer = toBuffer(data);
-      if (client.readyState === WebSocket.OPEN) client.send(buffer, { binary: isBinary });
-      recorder.record({ connectionId, targetId, direction: 'in', data: buffer, isBinary });
+      const outcome = toClient.push(buffer, isBinary);
+      recorder.record({ connectionId, targetId, direction: 'in', data: buffer, isBinary, dropped: outcome === 'dropped' });
     });
 
     let closed = false;
@@ -143,12 +188,27 @@ export class WebSocketProxy {
         client.close(1001, why);
         upstream.close(1001, why);
       },
+      drop: () => {
+        closedByProxy = true;
+        client.terminate();
+        upstream.terminate();
+      },
+      inject: (direction, data, isBinary) => (direction === 'out' ? toServer : toClient).push(data, isBinary, true),
+      kick: () => {
+        toServer.kick();
+        toClient.kick();
+      },
     });
+    // When one side closes, frames still queued toward the other are delivered before the close is mirrored.
     const onClose = (side: 'client' | 'server', other: WebSocket) => (code: number, reason: Buffer) => {
       this.sockets.delete(side === 'client' ? client : upstream);
-      this.sockets.delete(other);
       this.bridges.delete(connectionId);
-      closeWith(other, code, reason);
+      const [toClosed, toOther] = side === 'client' ? [toClient, toServer] : [toServer, toClient];
+      toClosed.dispose();
+      toOther.close(() => {
+        this.sockets.delete(other);
+        closeWith(other, code, reason);
+      });
       if (closed) return;
       closed = true;
       connections.update(connectionId, {
@@ -170,6 +230,38 @@ export class WebSocketProxy {
       connections.update(connectionId, { error: err.message });
       client.terminate();
     });
+  }
+
+  /**
+   * Send a frame into an open connection: `out` to the server as if the app
+   * sent it, `in` to the app as if the server did. Recorded as injected.
+   * Chaos delays and holds apply; random drops do not.
+   */
+  inject(connectionId: string, direction: Direction, data: Buffer, isBinary: boolean): { outcome: PipeOutcome; id?: number } {
+    const bridge = this.bridges.get(connectionId);
+    if (!bridge) {
+      const known = this.deps.connections.get(connectionId);
+      throw known ? new ProxyError(409, 'This connection is not open') : new ProxyError(404, 'Unknown connection');
+    }
+    const outcome = bridge.inject(direction, data, isBinary);
+    const record = this.deps.recorder.record({ connectionId, targetId: bridge.targetId, direction, data, isBinary, injected: true });
+    return { outcome, id: record?.id };
+  }
+
+  /** Close an open connection on purpose: cleanly, or by cutting it like a lost network. */
+  disconnect(connectionId: string, mode: 'close' | 'drop'): void {
+    const bridge = this.bridges.get(connectionId);
+    if (!bridge) {
+      const known = this.deps.connections.get(connectionId);
+      throw known ? new ProxyError(409, 'This connection is not open') : new ProxyError(404, 'Unknown connection');
+    }
+    if (mode === 'drop') bridge.drop();
+    else bridge.close('Closed from wslog');
+  }
+
+  /** Chaos settings changed: let open connections release frames that are now due. */
+  applyChaos(): void {
+    for (const bridge of this.bridges.values()) bridge.kick();
   }
 
   /** Disconnect apps whose target is no longer in `targets`, so nothing keeps recording unseen. */

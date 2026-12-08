@@ -1,5 +1,15 @@
 import { filterToSearchParams, type MessageFilter } from '../../../src/shared/filter';
-import { LIVE_PATH, type AddedTarget, type AppInfo, type MessageRecord, type TargetInfo } from '../../../src/shared/protocol';
+import {
+  LIVE_PATH,
+  type AddedTarget,
+  type AppInfo,
+  type ChaosSettings,
+  type CloseRequest,
+  type MessageRecord,
+  type SendRequest,
+  type SendResult,
+  type TargetInfo,
+} from '../../../src/shared/protocol';
 
 const TOKEN_KEY = 'wslog.token';
 
@@ -67,6 +77,13 @@ export const api = {
   clear: () => request<void>('/api/messages', { method: 'DELETE' }),
   share: () => request<{ url: string; networkReachable: boolean }>('/api/share'),
   startDemo: () => request<TargetInfo>('/api/demo', { method: 'POST' }),
+  send: (connectionId: string, body: SendRequest) =>
+    request<SendResult>(`/api/connections/${encodeURIComponent(connectionId)}/send`, { method: 'POST', body: JSON.stringify(body) }),
+  disconnect: (connectionId: string, body: CloseRequest) =>
+    request<void>(`/api/connections/${encodeURIComponent(connectionId)}/close`, { method: 'POST', body: JSON.stringify(body) }),
+  setChaos: (targetId: string, chaos: ChaosSettings) =>
+    request<TargetInfo>(`/api/targets/${encodeURIComponent(targetId)}/chaos`, { method: 'POST', body: JSON.stringify(chaos) }),
+  clearChaos: (targetId: string) => request<void>(`/api/targets/${encodeURIComponent(targetId)}/chaos`, { method: 'DELETE' }),
 
   async exportJson(filter: MessageFilter): Promise<void> {
     const headers: HeadersInit = token ? { 'x-wslog-token': token } : {};

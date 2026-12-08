@@ -7,6 +7,7 @@ import type { DemoController } from './demo/controller.js';
 import type { EventBus } from './events.js';
 import type { Router } from './http/router.js';
 import type { Masker } from './masking.js';
+import type { WebSocketProxy } from './proxy/proxy.js';
 import type { Recorder } from './recorder.js';
 import type { MessageStore } from './storage/types.js';
 import type { TargetRegistry } from './targets.js';
@@ -25,6 +26,8 @@ export interface WslogContext {
   readonly masker: Masker;
   readonly router: Router;
   readonly demo: DemoController;
+  /** Inject frames into, or disconnect, open connections. */
+  readonly proxy: WebSocketProxy;
   /** Port actually listened on (differs from config when config.port is 0). */
   port(): number;
 }
@@ -88,6 +91,7 @@ export function baseInfo(ctx: WslogContext, req?: IncomingMessage): Omit<AppInfo
     maxMessages: ctx.config.maxMessages,
     storage: ctx.store.kind,
     demoRunning: ctx.demo.running,
+    insecureTls: ctx.config.insecure,
   };
 }
 

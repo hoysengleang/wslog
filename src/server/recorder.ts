@@ -19,6 +19,10 @@ export interface Frame {
   direction: Direction;
   data: Buffer;
   isBinary: boolean;
+  /** Sent from the dashboard or API, not by either side. */
+  injected?: boolean;
+  /** Chaos mode dropped it. */
+  dropped?: boolean;
 }
 
 export interface RecorderOptions {
@@ -78,6 +82,8 @@ export class Recorder {
       payload: isBinary ? body.toString('base64') : body.toString('utf8'),
       truncated,
     };
+    if (frame.injected) draft.injected = true;
+    if (frame.dropped) draft.dropped = true;
     for (const transform of this.transforms) {
       draft = transform(draft);
       if (!draft) return undefined;

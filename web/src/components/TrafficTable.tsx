@@ -73,7 +73,7 @@ const Row = memo(function Row({ msg, top, selected, query }: { msg: MessageRecor
     <div
       role="row"
       aria-selected={selected}
-      className={`table-row dir-row-${msg.direction}${selected ? ' selected' : ''}`}
+      className={`table-row dir-row-${msg.direction}${selected ? ' selected' : ''}${msg.dropped ? ' row-dropped' : ''}`}
       style={{ transform: `translateY(${top}px)`, height: ROW_HEIGHT }}
       onClick={() => actions.select(selected ? undefined : msg.id)}
     >
@@ -85,6 +85,16 @@ const Row = memo(function Row({ msg, top, selected, query }: { msg: MessageRecor
       <span className="col-size mono muted">{formatBytes(msg.size)}</span>
       <span className="col-conn mono muted">{shortId(msg.connectionId)}</span>
       <span className={`col-preview mono${msg.kind === 'binary' ? ' muted' : ''}`}>
+        {msg.dropped && (
+          <span className="row-tag row-tag-dropped" title="Dropped by chaos mode: never delivered">
+            dropped
+          </span>
+        )}
+        {msg.injected && (
+          <span className="row-tag" title="Sent from wslog, not by the app or the server">
+            sent by wslog
+          </span>
+        )}
         {msg.kind === 'text' ? highlight(previewOf(msg), query) : previewOf(msg)}
       </span>
     </div>

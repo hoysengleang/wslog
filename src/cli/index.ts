@@ -42,6 +42,9 @@ async function main(): Promise<void> {
     logger.info(`  ${color.green('➜')}  Proxy      ${color.cyan(proxyBase + t.proxyPath)} ${color.dim(`→ ${masker.url(t.url)}`)}`);
   }
   logger.info(`     Storage    ${color.dim(store.kind)}${masker.fields.length ? color.dim(`  ·  masking ${masker.fields.join(', ')}`) : ''}`);
+  if (config.insecure) {
+    logger.info(`  ${color.yellow('!')}  --insecure: certificates of wss:// servers are not checked. Use only for local development.`);
+  }
   if (!isLoopbackHost(config.host)) {
     logger.info('');
     logger.info(`  ${color.yellow('!')}  Listening on ${config.host}. Anyone on this network can reach the proxy.`);

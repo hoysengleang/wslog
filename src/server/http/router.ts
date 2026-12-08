@@ -16,6 +16,8 @@ export type RouteHandler = (ctx: RouteContext) => unknown;
 export interface RouteOptions {
   /** Minimum role. Defaults to `viewer` (anyone with access). */
   role?: Role;
+  /** Largest JSON body accepted, in bytes. Defaults to 64 KiB. */
+  maxBodyBytes?: number;
 }
 
 interface Route {
@@ -24,6 +26,7 @@ interface Route {
   keys: string[];
   handler: RouteHandler;
   role: Role;
+  maxBodyBytes: number;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -51,7 +54,14 @@ export class Router {
       keys.push(key);
       return '/([^/]+)';
     });
-    this.routes.push({ method, pattern: new RegExp(`^${source}/?$`), keys, handler, role: options.role ?? 'viewer' });
+    this.routes.push({
+      method,
+      pattern: new RegExp(`^${source}/?$`),
+      keys,
+      handler,
+      role: options.role ?? 'viewer',
+      maxBodyBytes: options.maxBodyBytes ?? MAX_BODY_BYTES,
+    });
     return this;
   }
 
@@ -66,7 +76,7 @@ export class Router {
       if (route.role === 'admin' && role !== 'admin') throw new HttpError(403, 'This link is read-only');
 
       const params = Object.fromEntries(route.keys.map((k, i) => [k, decodePathSegment(match[i + 1]!)]));
-      const result = await route.handler({ req, res, url, params, role, body: () => readJson(req) });
+      const result = await route.handler({ req, res, url, params, role, body: () => readJson(req, route.maxBodyBytes) });
       if (!res.writableEnded && result !== undefined) sendJson(res, 200, result);
       else if (!res.writableEnded) res.writeHead(204).end();
       return true;
@@ -95,7 +105,7 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(json);
 }
 
-async function readJson<T>(req: IncomingMessage): Promise<T> {
+async function readJson<T>(req: IncomingMessage, maxBytes: number): Promise<T> {
   if (!req.headers['content-type']?.includes('application/json')) {
     throw new HttpError(415, 'Expected Content-Type: application/json');
   }
@@ -103,7 +113,7 @@ async function readJson<T>(req: IncomingMessage): Promise<T> {
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Request body too large');
+    if (size > maxBytes) throw new HttpError(413, 'Request body too large');
     chunks.push(chunk);
   }
   try {

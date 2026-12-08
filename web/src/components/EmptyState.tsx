@@ -3,6 +3,7 @@ import type { ConnectionFailure, ConnectionInfo } from '../../../src/shared/prot
 import { api } from '../api/client';
 import { useProxyUrl } from '../hooks/useProxyUrl';
 import { actions, useStore } from '../state/store';
+import { OpenCaptureButton } from './CaptureControls';
 import { CopyButton } from './CopyButton';
 import { TargetForm } from './TargetForm';
 
@@ -72,6 +73,7 @@ export function Onboarding() {
       <div className="empty">
         <h1>Waiting for traffic</h1>
         <p className="muted">This is a read-only live view. Messages appear here when the owner adds a target and an app connects.</p>
+        <OpenCaptureButton label="Open a saved capture" />
       </div>
     );
   }
@@ -93,6 +95,7 @@ export function Onboarding() {
       <button type="button" className="btn" onClick={startDemo} disabled={starting}>
         {starting ? 'Starting demo…' : 'Try the demo chat server'}
       </button>
+      <OpenCaptureButton label="Open a saved capture" />
     </div>
   );
 }

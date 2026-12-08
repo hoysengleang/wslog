@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { base64ToBytes, formatBytes, formatDateTime, hexDump, tryParseJson } from '../lib/format';
 import { actions, useStore } from '../state/store';
 import { CopyButton } from './CopyButton';
-import { IconX } from './icons';
+import { IconSend, IconX } from './icons';
 import { JsonTree } from './JsonTree';
 
 type View = 'tree' | 'raw' | 'hex' | 'base64';
@@ -117,6 +117,18 @@ export function DetailPane() {
           {summary.connectionId}
           {connection && <span className="muted"> {connection.path}</span>}
         </dd>
+        {summary.injected && (
+          <>
+            <dt>Origin</dt>
+            <dd>Sent from wslog, not by {summary.direction === 'out' ? 'the app' : 'the server'}</dd>
+          </>
+        )}
+        {summary.dropped && (
+          <>
+            <dt>Chaos</dt>
+            <dd className="dir-dropped">Dropped by chaos mode: never delivered</dd>
+          </>
+        )}
       </dl>
       {message.state === 'loading' && <p className="muted detail-body">Loading full payload…</p>}
       {message.state === 'error' && <p className="form-error detail-body">{message.error}</p>}
@@ -157,6 +169,18 @@ function PayloadView({ msg }: { msg: MessageRecord }) {
   const view = views.includes(preferred) ? preferred : views[0]!;
 
   const copyValue = () => (json.ok ? JSON.stringify(json.value, null, 2) : msg.payload);
+  const canResend = useStore((s) => s.info?.role === 'admin' && !s.capture);
+  const masked = useStore((s) => Boolean(s.info?.maskFields.length) && msg.payload.includes('***'));
+  const connectionTarget = useStore((s) => s.connections[msg.connectionId]?.targetId ?? msg.targetId);
+  const resend = () =>
+    actions.openComposer({
+      connectionId: msg.connectionId,
+      targetId: connectionTarget,
+      direction: msg.direction,
+      kind: msg.kind,
+      payload: msg.payload,
+      masked,
+    });
 
   return (
     <div className="detail-body">
@@ -168,7 +192,21 @@ function PayloadView({ msg }: { msg: MessageRecord }) {
             </button>
           ))}
         </div>
-        <CopyButton text={copyValue} label="Copy" className="btn btn-small" />
+        <span className="detail-tab-actions">
+          {canResend && (
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={resend}
+              disabled={msg.truncated}
+              title={msg.truncated ? 'Only part of this message was stored, so it cannot be resent' : 'Put this message in the send panel to send it again, edited or not'}
+            >
+              <IconSend width={13} height={13} />
+              <span>Resend</span>
+            </button>
+          )}
+          <CopyButton text={copyValue} label="Copy" className="btn btn-small" />
+        </span>
       </div>
       {msg.truncated && <p className="notice">Payload was truncated when stored. Raise --max-payload to keep more.</p>}
       <div className="payload">
