@@ -36,6 +36,22 @@ async function setup() {
   return { upstream, wslog, target, post, connect };
 }
 
+/** Ping and report whether a pong came back in time. */
+function pongWithin(ws: WebSocket, ping: () => void, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const onPong = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      ws.off('pong', onPong);
+      resolve(false);
+    }, ms);
+    ws.once('pong', onPong);
+    ping();
+  });
+}
+
 /** Collect frames an app receives. */
 function inbox(ws: WebSocket): string[] {
   const got: string[] = [];
@@ -220,36 +236,42 @@ describe('chaos mode', () => {
     ]);
   });
 
-  it('holds frames until released, then delivers them in order', async () => {
+  it('holds frames in the network until released, then delivers them in order', async () => {
     const { wslog, target, post, connect } = await setup();
     const { ws } = await connect();
     const got = inbox(ws);
     await post(`/api/targets/${target.id}/chaos`, { hold: true, direction: 'in' });
     for (const n of [1, 2, 3]) ws.send(`m${n}`);
-    await waitFor(() => wslog.ctx.store.count() === 6); // 3 out + 3 echoes recorded on arrival
-    await new Promise((r) => setTimeout(r, 100));
+    // The app's frames reach the server; its echoes wait unread, so they are not recorded yet.
+    await waitFor(() => wslog.ctx.store.count() === 3);
+    await new Promise((r) => setTimeout(r, 150));
     expect(got).toEqual([]);
+    expect(wslog.ctx.store.query({ direction: 'in' })).toEqual([]);
 
-    // Sending to a held direction queues rather than sends.
+    // Sending to a held direction queues in wslog rather than sends.
     const res = (await (await post(`/api/connections/${wslog.ctx.connections.list()[0]!.id}/send`, { direction: 'in', payload: 'm4' })).json()) as SendResult;
     expect(res.queued).toBe(true);
 
     await fetch(`http://${wslog.base}/api/targets/${target.id}/chaos`, { method: 'DELETE' });
     await waitFor(() => got.length === 4);
-    expect(got).toEqual(['echo:m1', 'echo:m2', 'echo:m3', 'm4']);
+    // Frames queued in wslog go first, then those that waited in the network (documented).
+    expect(got).toEqual(['m4', 'echo:m1', 'echo:m2', 'echo:m3']);
+    await waitFor(() => wslog.ctx.store.count() === 7);
   });
 
   it('says so, and records it as dropped, when a send does not fit in a full hold queue', async () => {
     const { wslog, target, post, connect } = await setup();
-    const { ws, id } = await connect();
+    const { id } = await connect();
     await post(`/api/targets/${target.id}/chaos`, { hold: true, direction: 'out' });
-    const chunk = Buffer.alloc(4 * 1024 * 1024);
-    for (let i = 0; i < MAX_QUEUED_BYTES / chunk.length; i++) ws.send(chunk);
-    await waitFor(() => wslog.ctx.store.count() === MAX_QUEUED_BYTES / chunk.length);
-    const res = await post(`/api/connections/${id}/send`, { direction: 'out', payload: 'no room' });
+    // Hold keeps the app's frames in the network, so fill wslog's own queue with sends.
+    const third = Math.floor(MAX_QUEUED_BYTES / 3) + 1;
+    for (let i = 0; i < 2; i++) expect((await post(`/api/connections/${id}/send`, { direction: 'out', payload: 'x'.repeat(third) })).status).toBe(200);
+    const res = await post(`/api/connections/${id}/send`, { direction: 'out', payload: `no room${'y'.repeat(third - 7)}` });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toMatch(/not sent/i);
-    expect(wslog.ctx.store.query({}).at(-1)).toMatchObject({ payload: 'no room', injected: true, dropped: true });
+    const last = wslog.ctx.store.query({}).at(-1)!;
+    expect(last).toMatchObject({ injected: true, dropped: true });
+    expect(last.payload.startsWith('no room')).toBe(true);
   });
 
   it("delivers delayed frames before mirroring the app's close to the server", async () => {
@@ -269,16 +291,48 @@ describe('chaos mode', () => {
     expect(serverClose).toBe(4001);
   });
 
-  it('does not touch ping/pong: wslog answers pings itself, even while holding (documented)', async () => {
-    const { target, post, connect } = await setup();
+  it("hold (both ways) stalls pings too: the app's heartbeat gets no pong until release", async () => {
+    const { wslog, target, post, connect } = await setup();
     const { ws } = await connect();
     await post(`/api/targets/${target.id}/chaos`, { hold: true });
-    const pong = new Promise<boolean>((resolve) => {
-      ws.once('pong', () => resolve(true));
-      setTimeout(() => resolve(false), 1000);
-    });
-    ws.ping();
-    expect(await pong).toBe(true);
+    expect(await pongWithin(ws, () => ws.ping(), 500)).toBe(false);
+    await fetch(`http://${wslog.base}/api/targets/${target.id}/chaos`, { method: 'DELETE' });
+    expect(await pongWithin(ws, () => ws.ping(), 1000)).toBe(true);
+  });
+
+  it("hold toward the app stalls the server's heartbeat: its pings go unanswered", async () => {
+    const { upstream, target, post, connect } = await setup();
+    await connect();
+    const serverSide = [...upstream.wss.clients][0]!;
+    expect(await pongWithin(serverSide, () => serverSide.ping(), 1000)).toBe(true); // answered before the hold
+    await post(`/api/targets/${target.id}/chaos`, { hold: true, direction: 'in' });
+    expect(await pongWithin(serverSide, () => serverSide.ping(), 500)).toBe(false);
+  });
+
+  it("hold toward the server stalls the app's heartbeat, not the server's", async () => {
+    const { upstream, target, post, connect } = await setup();
+    const { ws } = await connect();
+    const serverSide = [...upstream.wss.clients][0]!;
+    await post(`/api/targets/${target.id}/chaos`, { hold: true, direction: 'out' });
+    expect(await pongWithin(ws, () => ws.ping(), 500)).toBe(false);
+    // One-way hold: pings the other way are still answered by wslog (documented limitation).
+    expect(await pongWithin(serverSide, () => serverSide.ping(), 1000)).toBe(true);
+  });
+
+  it('a held connection can still be cut, and closes promptly with wslog', async () => {
+    const { wslog, target, post, connect } = await setup();
+    const a = await connect();
+    await post(`/api/targets/${target.id}/chaos`, { hold: true });
+    const aClosed = new Promise<number>((resolve) => a.ws.once('close', (code) => resolve(code)));
+    expect((await post(`/api/connections/${a.id}/close`, { mode: 'drop' })).status).toBe(204);
+    expect(await aClosed).toBe(1006);
+
+    const b = await connect();
+    const bClosed = new Promise<number>((resolve) => b.ws.once('close', (code) => resolve(code)));
+    const start = Date.now();
+    await wslog.close();
+    expect(await bClosed).toBe(1001);
+    expect(Date.now() - start).toBeLessThan(2000); // not ws's 30 s close timeout
   });
 
   it('close() leaves no chaos timer behind, even with a frame delayed by a minute', async () => {
