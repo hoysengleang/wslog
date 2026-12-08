@@ -30,6 +30,15 @@ describe('parseCliArgs', () => {
     expect(() => resolveConfig({ publicUrl: 'not a url' })).toThrow(/public-url/);
   });
 
+  it('turns on --insecure from the flag or WSLOG_INSECURE, off by default', () => {
+    expect(parseCliArgs(['--insecure'], {}).config.insecure).toBe(true);
+    expect(parseCliArgs([], { WSLOG_INSECURE: '1' }).config.insecure).toBe(true);
+    expect(parseCliArgs([], { WSLOG_INSECURE: 'true' }).config.insecure).toBe(true);
+    expect(parseCliArgs([], { WSLOG_INSECURE: '0' }).config.insecure).toBe(false);
+    expect(parseCliArgs([], {}).config.insecure).toBeUndefined();
+    expect(resolveConfig({}).insecure).toBe(false);
+  });
+
   it('rejects bad numbers and unknown flags', () => {
     expect(() => parseCliArgs(['--port', 'abc'], {})).toThrow(/whole number/);
     expect(() => parseCliArgs(['--nope'], {})).toThrow();

@@ -27,6 +27,8 @@ Options
       --store <spec>       memory (default), ./file.jsonl, or ./file.db (SQLite, Node 22.13+)
       --share-token <tok>  token for the read-only share link (default: random)
       --admin-token <tok>  token for full access from other machines (default: random)
+      --insecure           accept wss:// servers with self-signed or otherwise
+                           unverifiable certificates (local development only)
       --demo               start a fake chat server with simulated users
   -o, --open               open the dashboard in your browser
       --verbose            debug logging
@@ -36,7 +38,8 @@ Options
 
 Environment (handy for Docker; flags win)
   WSLOG_PORT, WSLOG_HOST, WSLOG_PUBLIC_URL, WSLOG_MASK, WSLOG_STORE,
-  WSLOG_MAX_MESSAGES, WSLOG_SHARE_TOKEN, WSLOG_ADMIN_TOKEN, WSLOG_TARGET
+  WSLOG_MAX_MESSAGES, WSLOG_SHARE_TOKEN, WSLOG_ADMIN_TOKEN, WSLOG_TARGET,
+  WSLOG_INSECURE=1
   WSLOG_TARGETS_FILE       where targets are remembered between runs
                            (default ~/.config/wslog/targets.json; empty = don't remember)
 `;
@@ -64,6 +67,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       'share-token': { type: 'string' },
       'admin-token': { type: 'string' },
       demo: { type: 'boolean' },
+      insecure: { type: 'boolean' },
       open: { type: 'boolean', short: 'o' },
       verbose: { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
@@ -86,6 +90,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     targets: positionals.length ? positionals : splitTargets(env.WSLOG_TARGET ?? ''),
     targetsFile: env.WSLOG_TARGETS_FILE ?? defaultTargetsFile(env),
     demo: values.demo,
+    insecure: values.insecure ?? (env.WSLOG_INSECURE ? env.WSLOG_INSECURE === '1' || env.WSLOG_INSECURE === 'true' : undefined),
     logLevel: values.quiet ? 'error' : values.verbose ? 'debug' : undefined,
   };
 

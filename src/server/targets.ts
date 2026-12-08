@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname } from 'node:path';
-import { PROXY_PREFIX, type TargetInfo } from '../shared/protocol.js';
+import { PROXY_PREFIX, type ChaosSettings, type TargetInfo } from '../shared/protocol.js';
 import type { EventBus } from './events.js';
 import { ensurePrivateFile } from './paths.js';
 import type { Logger } from './util/logger.js';
@@ -54,6 +54,16 @@ export class TargetRegistry {
     const removed = this.targets.delete(id);
     if (removed) this.bus.emit('targets', this.list());
     return removed;
+  }
+
+  /** Turn chaos mode on (or off, with `undefined`) for a target. Returns false for an unknown target. */
+  setChaos(id: string, chaos: ChaosSettings | undefined): boolean {
+    const target = this.targets.get(id);
+    if (!target) return false;
+    if (chaos) target.chaos = chaos;
+    else delete target.chaos;
+    this.bus.emit('targets', this.list());
+    return true;
   }
 
   get(id: string): TargetInfo | undefined {

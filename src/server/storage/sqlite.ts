@@ -27,7 +27,12 @@ interface Row {
   kind: string;
   payload: string;
   truncated: number;
+  /** Bit 1: injected, bit 2: dropped. */
+  flags: number;
 }
+
+const INJECTED = 1;
+const DROPPED = 2;
 
 /** SQLite storage via the built-in `node:sqlite` module (Node 22.13+). */
 export class SqliteStore implements MessageStore {
@@ -60,9 +65,12 @@ export class SqliteStore implements MessageStore {
       );
       CREATE INDEX IF NOT EXISTS messages_connection ON messages (connection_id, id);
     `);
+    // Databases written by wslog 0.1 have no flags column.
+    const columns = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+    if (!columns.includes('flags')) db.exec('ALTER TABLE messages ADD COLUMN flags INTEGER NOT NULL DEFAULT 0');
     this.insert = db.prepare(
-      `INSERT INTO messages (id, connection_id, target_id, direction, time, size, kind, payload, truncated)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, connection_id, target_id, direction, time, size, kind, payload, truncated, flags)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     this.prune = db.prepare('DELETE FROM messages WHERE id <= ?');
     this.byId = db.prepare('SELECT * FROM messages WHERE id = ? AND id > ?');
@@ -84,7 +92,8 @@ export class SqliteStore implements MessageStore {
   }
 
   append(r: MessageRecord): void {
-    this.insert.run(r.id, r.connectionId, r.targetId, r.direction, r.time, r.size, r.kind, r.payload, r.truncated ? 1 : 0);
+    const flags = (r.injected ? INJECTED : 0) | (r.dropped ? DROPPED : 0);
+    this.insert.run(r.id, r.connectionId, r.targetId, r.direction, r.time, r.size, r.kind, r.payload, r.truncated ? 1 : 0, flags);
     this.maxId = Math.max(this.maxId, r.id);
     // Prune in batches rather than on every insert.
     if (++this.inserted % 256 === 0) this.enforceLimit();
@@ -149,7 +158,7 @@ export class SqliteStore implements MessageStore {
 }
 
 function toRecord(row: Row): MessageRecord {
-  return {
+  const record: MessageRecord = {
     id: row.id,
     connectionId: row.connection_id,
     targetId: row.target_id,
@@ -160,4 +169,7 @@ function toRecord(row: Row): MessageRecord {
     payload: row.payload,
     truncated: row.truncated === 1,
   };
+  if (row.flags & INJECTED) record.injected = true;
+  if (row.flags & DROPPED) record.dropped = true;
+  return record;
 }

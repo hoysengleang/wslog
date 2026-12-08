@@ -30,6 +30,8 @@ export interface WslogConfig {
    */
   targetsFile?: string;
   demo: boolean;
+  /** Accept wss:// servers whose TLS certificate cannot be verified (self-signed, expired, wrong host). Local development only. */
+  insecure: boolean;
   /** Path to the built dashboard. Defaults to `dist/web` inside the package. */
   webRoot?: string;
   logLevel: 'silent' | 'error' | 'info' | 'debug';
@@ -44,6 +46,7 @@ export const DEFAULT_CONFIG = {
   store: 'memory',
   targets: [],
   demo: false,
+  insecure: false,
   logLevel: 'info',
 } satisfies Omit<WslogConfig, 'shareToken' | 'adminToken'>;
 

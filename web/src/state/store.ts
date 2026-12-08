@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { MessageFilter } from '../../../src/shared/filter';
-import type { AppInfo, ConnectionInfo, LiveEvent, MessageRecord, TargetInfo } from '../../../src/shared/protocol';
+import type { AppInfo, ConnectionInfo, Direction, LiveEvent, MessageRecord, PayloadKind, TargetInfo } from '../../../src/shared/protocol';
 import { api } from '../api/client';
 import type { LiveStatus } from '../api/live';
+import type { Capture } from '../lib/capture';
 
 /** How many messages the browser keeps. Older ones stay on the server. */
 export const CLIENT_LIMIT = 20_000;
@@ -14,6 +15,22 @@ export interface Toast {
   text: string;
   tone: 'info' | 'error';
 }
+
+/** What the send panel holds. Kept in the store so "Resend" can fill it from the detail pane. */
+export interface ComposerDraft {
+  /** Connection to send on; when it is not open, the panel offers another open one. */
+  connectionId?: string;
+  /** Prefer connections of this target when `connectionId` is not open. */
+  targetId?: string;
+  direction: Direction;
+  kind: PayloadKind;
+  payload: string;
+  /** Filled from a recorded message whose stored copy has masked values. */
+  masked?: boolean;
+}
+
+/** An exported file being viewed instead of live traffic. */
+export type CaptureInfo = Pick<Capture, 'name' | 'exportedAt' | 'version' | 'skipped'> & { count: number };
 
 export interface DashboardState {
   status: LiveStatus;
@@ -29,6 +46,9 @@ export interface DashboardState {
   filter: MessageFilter;
   selectedId?: number;
   toasts: Toast[];
+  composer?: ComposerDraft;
+  /** Set while viewing a capture file; the live stream is disconnected meanwhile. */
+  capture?: CaptureInfo;
 }
 
 const initialState: DashboardState = {
@@ -79,6 +99,8 @@ const cap = <T>(items: T[]) => (items.length > CLIENT_LIMIT ? items.slice(-CLIEN
 export const showsTraffic = (s: DashboardState) => s.targets.length > 0 || s.messages.length > 0;
 
 export function applyLiveEvent(event: LiveEvent): void {
+  // A late event must not mix live traffic into a capture.
+  if (store.get().capture) return;
   switch (event.type) {
     case 'hello':
       store.set((s) => ({
@@ -165,6 +187,7 @@ export const actions = {
    * `filter` from the server so selecting an old connection never shows an empty table.
    */
   async loadOlder(filter: MessageFilter): Promise<void> {
+    if (store.get().capture) return; // a capture is complete; the server knows nothing about it
     const oldest = store.get().messages[0]?.id;
     if (oldest === undefined) return;
     try {
@@ -175,6 +198,28 @@ export const actions = {
       actions.toast(`Could not load older messages: ${(err as Error).message}`, 'error');
     }
   },
+  openComposer: (draft: Partial<ComposerDraft> = {}) =>
+    store.set((s) => ({ composer: { direction: 'out', kind: 'text', payload: '', ...(draft.payload === undefined ? s.composer : {}), ...draft } })),
+  updateComposer: (patch: Partial<ComposerDraft>) => store.set((s) => (s.composer ? { composer: { ...s.composer, ...patch } } : {})),
+  closeComposer: () => store.set({ composer: undefined }),
+  /** Show a capture file instead of live traffic. The caller disconnects the live stream. */
+  openCapture: (capture: Capture) =>
+    store.set({
+      capture: { name: capture.name, exportedAt: capture.exportedAt, version: capture.version, skipped: capture.skipped, count: capture.messages.length },
+      targets: capture.targets,
+      activeTargetId: capture.targets.at(-1)?.id,
+      connections: Object.fromEntries(capture.connections.map((c) => [c.id, c])),
+      messages: capture.messages,
+      rates: {},
+      held: [],
+      paused: false,
+      filter: {},
+      selectedId: undefined,
+      composer: undefined,
+    }),
+  /** Back to live: empty everything; the live stream's hello fills it again. */
+  closeCapture: () =>
+    store.set({ capture: undefined, targets: [], activeTargetId: undefined, connections: {}, messages: [], rates: {}, filter: {}, selectedId: undefined }),
   togglePause: () =>
     store.set((s) => (s.paused ? { paused: false, held: [], messages: cap([...s.messages, ...s.held]) } : { paused: true })),
   toast(text: string, tone: Toast['tone'] = 'info') {

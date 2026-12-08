@@ -31,6 +31,9 @@ Path and query are passed through: `ws://127.0.0.1:4000/p/3f9a1c2b/chat?room=1` 
 | **Detail pane** | Collapsible JSON tree, raw view, hex/base64 for binary, copy |
 | **Connections sidebar** | Status, close code, in/out counts, 30-second message-rate sparkline |
 | **Controls** | Pause/resume, search, filter by direction, connection, or target, clear, export JSON |
+| **Send and resend** | Type a frame and send it into a live connection, to the server as if your app sent it, or to your app as if the server did. Resend any recorded message, edited or not. Text or binary (base64) |
+| **Chaos mode** | Per target: delay frames (with jitter, order kept), drop a share of them, or hold them until released. Dropped frames are still recorded and marked. Cut a single connection like a lost network (close 1006) to test your app's reconnect |
+| **Open a capture** | Open a file saved with Export (button or drag and drop) to look through it later or on another machine. Read-only; live traffic resumes when you close it |
 | **Share link** | Read-only live view protected by a token |
 | **Storage** | In memory (default), JSONL file, or SQLite, with a size limit |
 | **Demo mode** | `--demo` starts a fake chat server with simulated users |
@@ -63,6 +66,7 @@ In Docker, `localhost` means the container. Use `ws://host.docker.internal:8080`
 | `--share-token` | `WSLOG_SHARE_TOKEN` | random | Token for the read-only share link |
 | `--admin-token` | `WSLOG_ADMIN_TOKEN` | random | Token for full access from other machines |
 | – | `WSLOG_TARGETS_FILE` | `~/.config/wslog/targets.json` | Where targets are remembered between runs. Set it empty to keep them in memory only |
+| `--insecure` | `WSLOG_INSECURE=1` | off | Accept `wss://` servers whose certificate cannot be verified (self-signed, expired, wrong host). Local development only |
 | `--demo` | – | off | Start a fake chat server (also masks `token`, `password`) |
 | `-o, --open` | – | off | Open the dashboard in your browser |
 | `--verbose` / `-q, --quiet` | – | – | Debug logging / errors only |
@@ -77,10 +81,13 @@ WebSocket traffic often carries tokens and personal data, so wslog is safe by de
 - **Masking happens before storage.** Masked values never reach disk, the dashboard, or exports. JSON is masked at any depth, including JSON encoded inside strings; other text by `key=value` / `"key": "value"` patterns (escaped or not), and URLs by query parameter, including target URLs. Binary frames that contain UTF-8 text are masked the same way. Passwords in URLs (`ws://user:pass@host`) are always hidden.
 - Handshake headers (cookies, `Authorization`) are forwarded to your server but never stored or shown. Only the `User-Agent` is recorded.
 - Saved traffic (`.jsonl`, `.db`) and the targets file are readable only by your user. Fields you did not mask are stored as sent, so treat these files like logs that contain secrets.
-- Share links are read-only and need the share token.
+- Share links are read-only and need the share token. Sending, resending, chaos mode, and cutting connections need admin access, in the dashboard and in the API.
+- Messages you send from wslog are recorded and masked like any other. Resending a recorded message sends its stored copy, so masked values go out as `***` unless you replace them; the send panel says so.
+- `--insecure` turns off certificate checks for `wss://` servers, so anyone between wslog and the server could read or change the traffic. Use it only for local development servers. The dashboard shows "TLS unchecked" while it is on.
+- Chaos mode is never saved: restarting wslog turns it off. A banner shows while it is on.
 - When wslog listens beyond localhost (including in Docker), it prints the admin link in its logs. Anyone who can read those logs gets full access, so keep them private or set your own `--admin-token`.
 - The dashboard API rejects cross-origin requests, including `Origin: null` (sandboxed iframes, local HTML files). Access without a token needs a local `Host` name, so DNS rebinding cannot reach it. Other sites cannot frame the dashboard.
-- **v0.1 has no user accounts. Do not expose wslog to the internet.**
+- **wslog has no user accounts. Do not expose it to the internet.**
 
 Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md).
 

@@ -1,7 +1,7 @@
 import type { Direction } from '../../../src/shared/protocol';
 import { formatCount, shortId } from '../lib/format';
 import { actions, useStore } from '../state/store';
-import { IconArrowDown, IconSearch, IconX } from './icons';
+import { IconArrowDown, IconSearch, IconSend, IconX } from './icons';
 
 const DIRECTIONS: Array<{ value: Direction | undefined; label: string; title: string }> = [
   { value: undefined, label: 'All', title: 'Both directions' },
@@ -18,6 +18,8 @@ interface Props {
 export function Toolbar({ shown, follow, onFollow }: Props) {
   const filter = useStore((s) => s.filter);
   const total = useStore((s) => s.messages.length);
+  const canSend = useStore((s) => s.info?.role === 'admin' && !s.capture);
+  const composerOpen = useStore((s) => Boolean(s.composer));
 
   return (
     <div className="toolbar">
@@ -63,6 +65,19 @@ export function Toolbar({ shown, follow, onFollow }: Props) {
         <button type="button" className="btn btn-small" onClick={onFollow} title="Jump to newest and follow">
           <IconArrowDown />
           <span>Latest</span>
+        </button>
+      )}
+
+      {canSend && (
+        <button
+          type="button"
+          className={`btn btn-small${composerOpen ? ' active' : ''}`}
+          aria-expanded={composerOpen}
+          onClick={() => (composerOpen ? actions.closeComposer() : actions.openComposer())}
+          title="Send a message into an open connection, to the server or to your app"
+        >
+          <IconSend width={13} height={13} />
+          <span>Send</span>
         </button>
       )}
     </div>

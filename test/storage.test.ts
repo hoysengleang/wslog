@@ -55,6 +55,22 @@ describe.each(backends)('%s store', (_name, spec) => {
     expect(store.count()).toBe(0);
     await store.close();
   });
+
+  it('keeps the injected and dropped flags, and adds no flag to plain records', async () => {
+    const store = await open(spec(), 100);
+    store.append(record(1, { injected: true }));
+    store.append(record(2, { dropped: true }));
+    store.append(record(3, { injected: true, dropped: true }));
+    store.append(record(4));
+    expect(store.query({})).toEqual([
+      record(1, { injected: true }),
+      record(2, { dropped: true }),
+      record(3, { injected: true, dropped: true }),
+      record(4),
+    ]);
+    expect(store.get(2)).toEqual(record(2, { dropped: true }));
+    await store.close();
+  });
 });
 
 describe('persistent stores', () => {
@@ -68,6 +84,30 @@ describe('persistent stores', () => {
     expect(second.query({}).map((r) => r.id)).toEqual([2, 3, 4]);
     expect(second.lastId()).toBe(4);
     await second.close();
+  });
+
+  it('opens a SQLite file written by wslog 0.1 (no flags column) and keeps its messages', async () => {
+    const path = join(dir, 'v01.db');
+    const { DatabaseSync } = (await import('node:sqlite' as string)) as {
+      DatabaseSync: new (p: string) => { exec(sql: string): void; close(): void };
+    };
+    // The exact 0.1 schema, with one message in it.
+    const old = new DatabaseSync(path);
+    old.exec(`
+      CREATE TABLE messages (
+        id INTEGER PRIMARY KEY, connection_id TEXT NOT NULL, target_id TEXT NOT NULL, direction TEXT NOT NULL,
+        time INTEGER NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
+        truncated INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT INTO messages VALUES (1, 'c1', 't1', 'out', 1001, 10, 'text', 'message 1', 0);
+    `);
+    old.close();
+
+    const store = await createStore(path, { maxMessages: 10 });
+    expect(store.query({})).toEqual([record(1)]);
+    store.append(record(2, { injected: true }));
+    expect(store.get(2)).toEqual(record(2, { injected: true }));
+    await store.close();
   });
 
   it('compacts the JSONL file', async () => {
