@@ -23,9 +23,23 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Tag matches package.json version
         run: test "${GITHUB_REF_NAME#v}" = "$(node -p 'require("./package.json").version')"
+      # npm refuses token publishing for accounts with 2FA, so releases may be
+      # published by hand (`npm publish` with a passkey) before tagging. Then there
+      # is nothing left to do here. Compares the output, not the exit code, which
+      # differs between npm versions.
+      - name: Already on npm?
+        id: npm
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "wslog-proxy@$version" version 2>/dev/null)" = "$version" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::wslog-proxy@$version is already on npm; nothing to publish."
+          fi
       - run: npm ci
+        if: steps.npm.outputs.published != 'true'
       # prepublishOnly runs check + build
       - run: npm publish --provenance --access public
+        if: steps.npm.outputs.published != 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
