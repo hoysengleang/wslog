@@ -21,6 +21,23 @@ const MAX_PAGE = 5000;
 const SEND_MAX_BODY_BYTES = 16 * 1024 * 1024;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
+/** Strict base64: whitespace ignored, padding optional but only at the end, no impossible lengths. */
+function decodeBase64(text: string): Buffer | undefined {
+  const compact = text.replace(/\s/g, '');
+  if (!BASE64.test(compact)) return undefined;
+  const unpadded = compact.replace(/=+$/, '');
+  if (unpadded.length % 4 === 1) return undefined;
+  if (compact.length !== unpadded.length && compact.length % 4 !== 0) return undefined; // padding that does not complete a quantum
+  return Buffer.from(unpadded, 'base64');
+}
+
+/** The JSON body as an object, or a 400. Also for bodies like `null` or `[]`, which destructuring would choke on. */
+async function objectBody(read: () => Promise<unknown>): Promise<Record<string, unknown>> {
+  const body = await read();
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Body must be a JSON object');
+  return body as Record<string, unknown>;
+}
+
 /** Shorten payloads for list/live transport. Full records come from `GET /api/messages/:id`. */
 export function toPartial(record: MessageRecord): MessageRecord {
   if (record.payload.length <= LIVE_PAYLOAD_LIMIT) return record;
@@ -92,27 +109,34 @@ export function registerApiRoutes(router: Router, ctx: WslogContext): void {
   router.post(
     '/api/connections/:id/send',
     async ({ params, body }): Promise<SendResult> => {
-      const { direction, payload, kind = 'text' } = await body<Partial<SendRequest>>();
+      const { direction, payload, kind = 'text' } = (await objectBody(body)) as Partial<SendRequest>;
       if (direction !== 'in' && direction !== 'out') throw new HttpError(400, 'direction must be "out" (to the server) or "in" (to the app)');
       if (typeof payload !== 'string') throw new HttpError(400, 'payload must be a string');
       if (kind !== 'text' && kind !== 'binary') throw new HttpError(400, 'kind must be "text" or "binary"');
-      if (kind === 'binary' && !BASE64.test(payload.replace(/\s/g, ''))) throw new HttpError(400, 'A binary payload must be base64');
-      const data = kind === 'binary' ? Buffer.from(payload, 'base64') : Buffer.from(payload, 'utf8');
+      const data = kind === 'binary' ? decodeBase64(payload) : Buffer.from(payload, 'utf8');
+      if (!data) throw new HttpError(400, 'A binary payload must be valid base64');
+      let result: { outcome: string; id?: number };
       try {
-        const { outcome, id } = ctx.proxy.inject(params.id!, direction, data, kind === 'binary');
-        return { id, queued: outcome === 'queued' };
+        result = ctx.proxy.inject(params.id!, direction, data, kind === 'binary');
       } catch (err) {
         if (err instanceof ProxyError) throw new HttpError(err.status, err.message);
         throw err;
       }
+      if (result.outcome === 'dropped') {
+        // 409, not 5xx: nothing is broken, the queue is full (and 5xx messages are hidden from clients).
+        throw new HttpError(409, 'Not sent: chaos mode is already holding back as much as wslog allows. The attempt is recorded as dropped.');
+      }
+      return { id: result.id, queued: result.outcome === 'queued' };
     },
     { role: 'admin', maxBodyBytes: SEND_MAX_BODY_BYTES },
   );
 
   router.post(
     '/api/connections/:id/close',
-    async ({ params, body }) => {
-      const { mode = 'close' } = await body<CloseRequest>();
+    async ({ req, params, body }) => {
+      // The body is optional: no body means a clean close.
+      const hasBody = Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined;
+      const { mode = 'close' } = hasBody ? ((await objectBody(body)) as CloseRequest) : {};
       if (mode !== 'close' && mode !== 'drop') throw new HttpError(400, 'mode must be "close" or "drop"');
       try {
         ctx.proxy.disconnect(params.id!, mode);

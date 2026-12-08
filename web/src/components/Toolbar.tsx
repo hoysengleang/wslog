@@ -19,7 +19,7 @@ export function Toolbar({ shown, follow, onFollow }: Props) {
   const filter = useStore((s) => s.filter);
   const total = useStore((s) => s.messages.length);
   const canSend = useStore((s) => s.info?.role === 'admin' && !s.capture);
-  const composerOpen = useStore((s) => Boolean(s.composer));
+  const composerOpen = useStore((s) => s.composerOpen);
 
   return (
     <div className="toolbar">

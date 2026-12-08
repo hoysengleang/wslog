@@ -78,7 +78,7 @@ test('the send panel moves to another open connection when the one it was filled
   await expect(panel.getByRole('button', { name: 'Send to server' })).toBeDisabled();
 });
 
-test('cutting a connection drops it like a lost network (1006), after a second click', async ({ page, wslog, upstream }) => {
+test('cutting a connection closes it abruptly (the app sees 1006), after a second click', async ({ page, wslog, upstream }) => {
   const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
   const app = await connectApp(wslog.proxyUrl(target, '/cut-me'));
   app.send('still here');
@@ -115,5 +115,20 @@ test('a read-only share link has no send, resend, chaos, or cut controls', async
     data: { direction: 'out', payload: 'x' },
   });
   expect(res.status()).toBe(403);
+  app.ws.close();
+});
+
+test('closing the send panel keeps what you typed', async ({ page, wslog, upstream }) => {
+  const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
+  const app = await connectApp(wslog.proxyUrl(target));
+  app.send('x');
+  await page.goto(wslog.url);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const input = page.getByRole('region', { name: 'Send a message' }).getByLabel('Message to send');
+  await input.fill('half-written draft');
+  await input.press('Escape');
+  await expect(page.getByRole('region', { name: 'Send a message' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(input).toHaveValue('half-written draft');
   app.ws.close();
 });

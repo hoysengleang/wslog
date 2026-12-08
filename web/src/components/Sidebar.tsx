@@ -183,7 +183,7 @@ function ConnectionsList() {
   );
 }
 
-/** Cut a connection like a lost network (1006), to test the app's reconnect. Two clicks. */
+/** Cut a connection abruptly (the app sees 1006), to test its reconnect. Two clicks. */
 function CutButton({ id }: { id: string }) {
   const cut = useConfirm(() => {
     api.disconnect(id, { mode: 'drop' }).catch((err: unknown) => actions.toast((err as Error).message, 'error'));
@@ -193,7 +193,7 @@ function CutButton({ id }: { id: string }) {
       type="button"
       className={`btn btn-icon conn-cut${cut.armed ? ' btn-danger' : ''}`}
       onClick={cut.onClick}
-      title={cut.armed ? 'Click again to cut it' : 'Cut this connection like a lost network (1006), to test reconnects'}
+      title={cut.armed ? 'Click again to cut it' : 'Cut this connection abruptly, without a close frame (your app sees 1006), to test reconnects'}
       aria-label={cut.armed ? 'Confirm cut connection' : 'Cut connection'}
     >
       <IconCut />

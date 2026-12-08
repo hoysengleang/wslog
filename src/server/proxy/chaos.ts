@@ -7,7 +7,7 @@ export class ChaosError extends Error {}
  * nothing (no delay, no drops, no hold): that is "chaos off".
  */
 export function parseChaos(input: unknown): ChaosSettings | undefined {
-  if (!input || typeof input !== 'object') throw new ChaosError('Body must be a JSON object');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ChaosError('Body must be a JSON object');
   const raw = input as Record<string, unknown>;
   const delay = (key: string): number => {
     const value = raw[key] ?? 0;
@@ -38,10 +38,34 @@ export function chaosFor(settings: ChaosSettings | undefined, direction: Directi
 export type PipeOutcome = 'sent' | 'queued' | 'dropped';
 
 /**
- * Bytes a pipe may hold back (held or delayed frames) before it drops new
+ * Bytes one pipe may hold back (held or delayed frames) before it drops new
  * ones, so holding a busy connection cannot exhaust memory.
  */
 export const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
+
+/** Bytes all pipes together may hold back, so many held connections cannot exhaust memory either. */
+export const MAX_TOTAL_QUEUED_BYTES = 256 * 1024 * 1024;
+
+/** Queue space shared by every pipe of one proxy. */
+export class QueueBudget {
+  private used = 0;
+
+  constructor(readonly limit = MAX_TOTAL_QUEUED_BYTES) {}
+
+  take(bytes: number): boolean {
+    if (this.used + bytes > this.limit) return false;
+    this.used += bytes;
+    return true;
+  }
+
+  give(bytes: number): void {
+    this.used -= bytes;
+  }
+
+  get inUse(): number {
+    return this.used;
+  }
+}
 
 interface Queued {
   data: Buffer;
@@ -67,6 +91,7 @@ export class FramePipe {
     private readonly deliver: (data: Buffer, isBinary: boolean) => void,
     private readonly settings: () => ChaosSettings | undefined,
     private readonly random: () => number = Math.random,
+    private readonly budget = new QueueBudget(),
   ) {}
 
   /** `force` skips random drops: for frames a person sent on purpose. */
@@ -78,7 +103,7 @@ export class FramePipe {
       return 'sent';
     }
     if (!force && chaos?.dropPercent && this.random() * 100 < chaos.dropPercent) return 'dropped';
-    if (this.queuedBytes + data.length > MAX_QUEUED_BYTES) return 'dropped';
+    if (this.queuedBytes + data.length > MAX_QUEUED_BYTES || !this.budget.take(data.length)) return 'dropped';
 
     const jitter = chaos?.jitterMs ? Math.floor(this.random() * (chaos.jitterMs + 1)) : 0;
     const delay = (chaos?.latencyMs ?? 0) + jitter;
@@ -118,6 +143,7 @@ export class FramePipe {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.queue = [];
+    this.budget.give(this.queuedBytes);
     this.queuedBytes = 0;
     this.onDrained = undefined;
   }
@@ -135,6 +161,7 @@ export class FramePipe {
     while (this.queue.length && this.queue[0]!.due <= now) {
       const next = this.queue.shift()!;
       this.queuedBytes -= next.data.length;
+      this.budget.give(next.data.length);
       this.deliver(next.data, next.isBinary);
     }
     if (this.queue.length) {

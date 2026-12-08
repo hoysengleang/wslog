@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChaosSettings } from '../src/shared/protocol.js';
-import { chaosFor, FramePipe, MAX_QUEUED_BYTES, parseChaos } from '../src/server/proxy/chaos.js';
+import { chaosFor, FramePipe, MAX_QUEUED_BYTES, parseChaos, QueueBudget } from '../src/server/proxy/chaos.js';
 
 const OFF: ChaosSettings = { latencyMs: 0, jitterMs: 0, dropPercent: 0, hold: false, direction: 'both' };
 
@@ -38,6 +38,7 @@ describe('parseChaos', () => {
       { dropPercent: Number.NaN },
       { hold: 'yes' },
       { direction: 'up' },
+      [],
     ]) {
       expect(() => parseChaos(bad), JSON.stringify(bad)).toThrow();
     }
@@ -112,6 +113,29 @@ describe('FramePipe', () => {
     const { pipe: p } = pipe({ hold: true });
     expect(p.push(Buffer.alloc(MAX_QUEUED_BYTES), true)).toBe('queued');
     expect(p.push(Buffer.alloc(1), true)).toBe('dropped');
+  });
+
+  it('shares one budget across pipes, and returns bytes on delivery and dispose', () => {
+    const budget = new QueueBudget(10);
+    const held: ChaosSettings = { ...OFF, hold: true };
+    const a = new FramePipe(() => {}, () => held, Math.random, budget);
+    const b = new FramePipe(() => {}, () => held, Math.random, budget);
+    expect(a.push(Buffer.alloc(6), true)).toBe('queued');
+    expect(b.push(Buffer.alloc(5), true)).toBe('dropped'); // 6 + 5 > 10, though b itself holds nothing
+    expect(b.push(Buffer.alloc(4), true)).toBe('queued');
+    expect(budget.inUse).toBe(10);
+    a.dispose();
+    expect(budget.inUse).toBe(4);
+    let settings: ChaosSettings | undefined = { ...OFF, latencyMs: 5 };
+    const c = new FramePipe(() => {}, () => settings, Math.random, budget);
+    c.push(Buffer.alloc(3), true);
+    expect(budget.inUse).toBe(7);
+    settings = undefined;
+    vi.advanceTimersByTime(5);
+    expect(budget.inUse).toBe(4);
+    b.dispose();
+    b.dispose(); // twice is harmless
+    expect(budget.inUse).toBe(0);
   });
 
   it('mirrors a close only after queued frames are delivered', () => {

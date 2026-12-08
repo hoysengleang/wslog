@@ -46,7 +46,9 @@ export interface DashboardState {
   filter: MessageFilter;
   selectedId?: number;
   toasts: Toast[];
+  /** The send panel's content. Kept when the panel is closed, so a half-written message is not lost. */
   composer?: ComposerDraft;
+  composerOpen: boolean;
   /** Set while viewing a capture file; the live stream is disconnected meanwhile. */
   capture?: CaptureInfo;
 }
@@ -61,6 +63,7 @@ const initialState: DashboardState = {
   paused: false,
   filter: {},
   toasts: [],
+  composerOpen: false,
 };
 
 type Listener = () => void;
@@ -198,10 +201,14 @@ export const actions = {
       actions.toast(`Could not load older messages: ${(err as Error).message}`, 'error');
     }
   },
+  /** Open the send panel. With a payload (Resend), replace the draft; without, continue the last one. */
   openComposer: (draft: Partial<ComposerDraft> = {}) =>
-    store.set((s) => ({ composer: { direction: 'out', kind: 'text', payload: '', ...(draft.payload === undefined ? s.composer : {}), ...draft } })),
+    store.set((s) => ({
+      composerOpen: true,
+      composer: { direction: 'out', kind: 'text', payload: '', ...(draft.payload === undefined ? s.composer : {}), ...draft },
+    })),
   updateComposer: (patch: Partial<ComposerDraft>) => store.set((s) => (s.composer ? { composer: { ...s.composer, ...patch } } : {})),
-  closeComposer: () => store.set({ composer: undefined }),
+  closeComposer: () => store.set({ composerOpen: false }),
   /** Show a capture file instead of live traffic. The caller disconnects the live stream. */
   openCapture: (capture: Capture) =>
     store.set({
@@ -215,7 +222,7 @@ export const actions = {
       paused: false,
       filter: {},
       selectedId: undefined,
-      composer: undefined,
+      composerOpen: false,
     }),
   /** Back to live: empty everything; the live stream's hello fills it again. */
   closeCapture: () =>

@@ -8,7 +8,7 @@ import type { Recorder } from '../recorder.js';
 import { buildUpstreamUrl, type TargetRegistry } from '../targets.js';
 import type { Logger } from '../util/logger.js';
 import { rejectUpgrade } from '../http/upgrade.js';
-import { chaosFor, FramePipe, type PipeOutcome } from './chaos.js';
+import { chaosFor, FramePipe, QueueBudget, type PipeOutcome } from './chaos.js';
 import { forwardHeaders, parseProtocols } from './headers.js';
 
 export interface ProxyDeps {
@@ -35,8 +35,9 @@ export class ProxyError extends Error {
 interface Bridge {
   targetId: string;
   close(reason: string): void;
-  /** Cut both sockets without a close frame, like a lost network. */
+  /** Cut both sockets abruptly, without a close frame (the other ends see 1006). */
   drop(): void;
+  /** Throws `ProxyError` 409 when the receiving side is already closing. */
   inject(direction: Direction, data: Buffer, isBinary: boolean): PipeOutcome;
   /** Chaos settings changed: release frames that are now due. */
   kick(): void;
@@ -65,6 +66,8 @@ export class WebSocketProxy {
   private readonly sockets = new Set<WebSocket>();
   /** Open bridges by connection id, so removing a target can disconnect its apps. */
   private readonly bridges = new Map<string, Bridge>();
+  /** Queue space shared by all connections. */
+  private readonly budget = new QueueBudget();
 
   constructor(private readonly deps: ProxyDeps) {
     this.wss = new WebSocketServer({
@@ -164,8 +167,8 @@ export class WebSocketProxy {
     };
     // One pipe per direction. Without chaos it sends at once; with chaos it may drop, delay, or hold.
     const chaos = (direction: Direction) => () => chaosFor(this.deps.targets.get(targetId)?.chaos, direction);
-    const toServer = new FramePipe(sendTo(upstream), chaos('out'));
-    const toClient = new FramePipe(sendTo(client), chaos('in'));
+    const toServer = new FramePipe(sendTo(upstream), chaos('out'), Math.random, this.budget);
+    const toClient = new FramePipe(sendTo(client), chaos('in'), Math.random, this.budget);
 
     // Forward first, then record: recording (masking, storage) must never delay traffic.
     client.on('message', (data, isBinary) => {
@@ -193,7 +196,12 @@ export class WebSocketProxy {
         client.terminate();
         upstream.terminate();
       },
-      inject: (direction, data, isBinary) => (direction === 'out' ? toServer : toClient).push(data, isBinary, true),
+      inject: (direction, data, isBinary) => {
+        if ((direction === 'out' ? upstream : client).readyState !== WebSocket.OPEN) {
+          throw new ProxyError(409, 'This connection is closing');
+        }
+        return (direction === 'out' ? toServer : toClient).push(data, isBinary, true);
+      },
       kick: () => {
         toServer.kick();
         toClient.kick();
@@ -244,11 +252,12 @@ export class WebSocketProxy {
       throw known ? new ProxyError(409, 'This connection is not open') : new ProxyError(404, 'Unknown connection');
     }
     const outcome = bridge.inject(direction, data, isBinary);
-    const record = this.deps.recorder.record({ connectionId, targetId: bridge.targetId, direction, data, isBinary, injected: true });
+    const dropped = outcome === 'dropped';
+    const record = this.deps.recorder.record({ connectionId, targetId: bridge.targetId, direction, data, isBinary, injected: true, dropped });
     return { outcome, id: record?.id };
   }
 
-  /** Close an open connection on purpose: cleanly, or by cutting it like a lost network. */
+  /** Close an open connection on purpose: cleanly (1001), or by cutting it without a close frame (1006). */
   disconnect(connectionId: string, mode: 'close' | 'drop'): void {
     const bridge = this.bridges.get(connectionId);
     if (!bridge) {
