@@ -72,7 +72,7 @@ export interface SendResult {
 
 /** `POST /api/connections/:id/close` body. */
 export interface CloseRequest {
-  /** `close`: a clean close (1001) to both sides. `drop`: cut both sockets with no close frame, like a lost network (1006). */
+  /** `close`: a clean close (1001) to both sides. `drop`: cut both sockets abruptly with no close frame; the app sees 1006. A missing body means `close`. */
   mode?: 'close' | 'drop';
 }
 

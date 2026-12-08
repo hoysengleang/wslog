@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type WebSocket from 'ws';
+import { MAX_QUEUED_BYTES } from '../src/server/proxy/chaos.js';
 import type { SendResult, TargetInfo } from '../src/shared/protocol.js';
 import { nextMessage, open, startEchoServer, startWslog, waitFor } from './helpers/ws.js';
 
@@ -98,6 +99,33 @@ describe('sending from wslog', () => {
     expect(((await closed.json()) as { error: string }).error).toMatch(/not open/);
   });
 
+  it('refuses to send to an app that is already closing, instead of claiming it was sent', async () => {
+    const { wslog, post, connect } = await setup();
+    const { ws, id } = await connect();
+    let appGot = false;
+    ws.on('message', () => (appGot = true));
+    ws.close();
+    const res = await post(`/api/connections/${id}/send`, { direction: 'in', payload: 'too late' });
+    expect(res.status).toBe(409);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(appGot).toBe(false);
+    expect(wslog.ctx.store.count()).toBe(0);
+  });
+
+  it('answers 400, not 500, to any JSON body that is not an object, and checks base64 strictly', async () => {
+    const { post, connect } = await setup();
+    const { id } = await connect();
+    for (const body of [null, [], 'text', 0, true]) {
+      expect((await post(`/api/connections/${id}/send`, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    for (const payload of ['Q', 'QQ=', '====', 'QQ==QQ==', 'not base64!']) {
+      expect((await post(`/api/connections/${id}/send`, { direction: 'in', payload, kind: 'binary' })).status, payload).toBe(400);
+    }
+    for (const payload of ['QQ==', 'QQ', 'AAEC/w==', '', 'AA EC\n/w==']) {
+      expect((await post(`/api/connections/${id}/send`, { direction: 'in', payload, kind: 'binary' })).status, payload).toBe(200);
+    }
+  });
+
   it('accepts payloads larger than the default 64 KiB body limit', async () => {
     const { post, connect } = await setup();
     const { ws, id } = await connect();
@@ -109,7 +137,7 @@ describe('sending from wslog', () => {
 });
 
 describe('disconnecting from wslog', () => {
-  it('"drop" cuts the app off like a lost network (1006); "close" sends 1001', async () => {
+  it('"drop" cuts the app off without a close frame (1006); "close" sends 1001', async () => {
     const { wslog, post, connect } = await setup();
     const a = await connect();
     const aClosed = new Promise<number>((resolve) => a.ws.once('close', (code) => resolve(code)));
@@ -124,6 +152,12 @@ describe('disconnecting from wslog', () => {
     expect(await bClosed).toBe(1001);
 
     expect((await post(`/api/connections/${b.id}/close`, {})).status).toBe(409);
+    // No body at all means a clean close, as documented.
+    const c = await connect();
+    const cClosed = new Promise<number>((resolve) => c.ws.once('close', (code) => resolve(code)));
+    expect((await fetch(`http://${wslog.base}/api/connections/${c.id}/close`, { method: 'POST' })).status).toBe(204);
+    expect(await cClosed).toBe(1001);
+    expect((await post(`/api/connections/${c.id}/close`, null)).status).toBe(400);
     expect((await post('/api/connections/nope/close', {})).status).toBe(404);
     expect((await post(`/api/connections/${b.id}/close`, { mode: 'explode' })).status).toBe(400);
   });
@@ -145,6 +179,7 @@ describe('chaos mode', () => {
     expect(listed[0]!.chaos?.latencyMs).toBe(250);
 
     expect((await post(`/api/targets/${target.id}/chaos`, { latencyMs: -5 })).status).toBe(400);
+    expect((await post(`/api/targets/${target.id}/chaos`, [])).status).toBe(400);
     expect((await post(`/api/targets/${target.id}/chaos`, { latencyMs: 1 }, 'share-tok')).status).toBe(403);
     expect((await post('/api/targets/nope/chaos', { latencyMs: 1 })).status).toBe(404);
 
@@ -204,6 +239,19 @@ describe('chaos mode', () => {
     expect(got).toEqual(['echo:m1', 'echo:m2', 'echo:m3', 'm4']);
   });
 
+  it('says so, and records it as dropped, when a send does not fit in a full hold queue', async () => {
+    const { wslog, target, post, connect } = await setup();
+    const { ws, id } = await connect();
+    await post(`/api/targets/${target.id}/chaos`, { hold: true, direction: 'out' });
+    const chunk = Buffer.alloc(4 * 1024 * 1024);
+    for (let i = 0; i < MAX_QUEUED_BYTES / chunk.length; i++) ws.send(chunk);
+    await waitFor(() => wslog.ctx.store.count() === MAX_QUEUED_BYTES / chunk.length);
+    const res = await post(`/api/connections/${id}/send`, { direction: 'out', payload: 'no room' });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/not sent/i);
+    expect(wslog.ctx.store.query({}).at(-1)).toMatchObject({ payload: 'no room', injected: true, dropped: true });
+  });
+
   it("delivers delayed frames before mirroring the app's close to the server", async () => {
     const { upstream, target, post, connect } = await setup();
     const serverGot: string[] = [];
@@ -219,6 +267,35 @@ describe('chaos mode', () => {
     await waitFor(() => serverClose !== 0, 3000);
     expect(serverGot).toEqual(['before close']);
     expect(serverClose).toBe(4001);
+  });
+
+  it('does not touch ping/pong: wslog answers pings itself, even while holding (documented)', async () => {
+    const { target, post, connect } = await setup();
+    const { ws } = await connect();
+    await post(`/api/targets/${target.id}/chaos`, { hold: true });
+    const pong = new Promise<boolean>((resolve) => {
+      ws.once('pong', () => resolve(true));
+      setTimeout(() => resolve(false), 1000);
+    });
+    ws.ping();
+    expect(await pong).toBe(true);
+  });
+
+  it('close() leaves no chaos timer behind, even with a frame delayed by a minute', async () => {
+    const upstream = await startEchoServer();
+    cleanup.push(() => upstream.close());
+    const wslog = await startWslog();
+    const target = wslog.ctx.targets.add(upstream.url);
+    const ws = await open(`ws://${wslog.base}${target.proxyPath}`);
+    wslog.ctx.targets.setChaos(target.id, { latencyMs: 60_000, jitterMs: 0, dropPercent: 0, hold: false, direction: 'out' });
+    const timersBefore = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    ws.send('stuck for a minute');
+    await waitFor(() => wslog.ctx.store.count() === 1);
+    await wslog.close();
+    ws.terminate();
+    // ws keeps short close-handshake timers for a moment; the 60 s chaos delay must not be among what remains.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length).toBeLessThanOrEqual(timersBefore);
   });
 
   it('belongs to the target entry: removing and re-adding the target starts without chaos', async () => {

@@ -32,7 +32,7 @@ Path and query are passed through: `ws://127.0.0.1:4000/p/3f9a1c2b/chat?room=1` 
 | **Connections sidebar** | Status, close code, in/out counts, 30-second message-rate sparkline |
 | **Controls** | Pause/resume, search, filter by direction, connection, or target, clear, export JSON |
 | **Send and resend** | Type a frame and send it into a live connection, to the server as if your app sent it, or to your app as if the server did. Resend any recorded message, edited or not. Text or binary (base64) |
-| **Chaos mode** | Per target: delay frames (with jitter, order kept), drop a share of them, or hold them until released. Dropped frames are still recorded and marked. Cut a single connection like a lost network (close 1006) to test your app's reconnect |
+| **Chaos mode** | Per target: delay frames (with jitter, order kept), drop a share of them, or hold them until released. Dropped frames are still recorded and marked. Chaos applies to messages, not to ping/pong: wslog answers pings itself, so a held connection still looks alive to ping-based heartbeats. To make a connection die, cut it: both sockets are closed abruptly without a close frame (your app sees 1006), to test your app's reconnect |
 | **Open a capture** | Open a file saved with Export (button or drag and drop) to look through it later or on another machine. Read-only; live traffic resumes when you close it |
 | **Share link** | Read-only live view protected by a token |
 | **Storage** | In memory (default), JSONL file, or SQLite, with a size limit |

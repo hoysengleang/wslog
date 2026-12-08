@@ -87,7 +87,7 @@ function Traffic() {
   const paused = useStore((s) => s.paused);
   const heldCount = useStore((s) => s.held.length);
   const inCapture = useStore((s) => Boolean(s.capture));
-  const composer = useStore((s) => (s.info?.role === 'admin' && !s.capture ? s.composer : undefined));
+  const composer = useStore((s) => (s.info?.role === 'admin' && !s.capture && s.composerOpen ? s.composer : undefined));
   const [follow, setFollow] = useState(true);
   const onFollowChange = useCallback((f: boolean) => setFollow(f), []);
   const { connectionId, targetId } = filter;
