@@ -100,6 +100,7 @@ export function ChaosPanel({ target, onClose }: { target: TargetInfo; onClose():
 /** One line per target with chaos on, under the top bar, so nobody forgets it is on. */
 export function ChaosBanner() {
   const targets = useStore((s) => s.targets);
+  const connections = useStore((s) => s.connections);
   const isAdmin = useStore((s) => s.info?.role === 'admin');
   const active = targets.filter((t) => t.chaos);
   if (!active.length) return null;
@@ -107,10 +108,18 @@ export function ChaosBanner() {
     <div className="banner banner-chaos" role="status">
       {active.map((t) => {
         const { host, path } = splitTargetUrl(t.url);
+        const open = Object.values(connections).filter((c) => c.targetId === t.id && c.status === 'open').length;
         return (
           <div key={t.id} className="banner-line">
             <span>
               <strong>Chaos mode</strong> on <span className="mono">{host + path}</span>: {describeChaos(t.chaos!)}
+              {/* Held frames wait unread in the network, so the table shows nothing new; say why. */}
+              {t.chaos!.hold && (
+                <span className="muted">
+                  {' '}
+                  · {open ? `${open} open connection${open === 1 ? '' : 's'} stalled. Held messages appear here when released.` : 'No open connections.'}
+                </span>
+              )}
             </span>
             {isAdmin && (
               <button

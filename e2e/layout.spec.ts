@@ -58,3 +58,40 @@ test('on a phone nothing scrolls sideways', async ({ page, wslog, upstream }) =>
   expect(overflow).toBeLessThanOrEqual(0);
   app.ws.close();
 });
+
+test('a target URL gets the full row; its buttons appear on hover', async ({ page, wslog, upstream }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const target = wslog.ctx.targets.add(`${upstream.url}/quiet/chat`);
+  const app = await connectApp(wslog.proxyUrl(target));
+  app.send('x');
+  await page.goto(wslog.url);
+
+  await expect(page.locator('.target-item .target-url')).toBeVisible();
+  // The URL's button spans the whole row: the row's buttons do not take a share of it.
+  const row = (await page.locator('.target-item .target-line').boundingBox())!;
+  const main = (await page.locator('.target-item .side-item-main').boundingBox())!;
+  expect(main.width).toBeGreaterThan(row.width - 4);
+  // And so this URL is not cut off (a string: no DOM types in this tsconfig).
+  const fits = await page.evaluate<boolean>("(() => { const el = document.querySelector('.target-item .target-url'); return el.scrollWidth <= el.clientWidth; })()");
+  expect(fits).toBe(true);
+  const actions = page.locator('.target-item .target-actions');
+  await expect(actions).toHaveCSS('opacity', '0');
+  await page.locator('.target-item').hover();
+  await expect(actions).toHaveCSS('opacity', '1');
+  app.ws.close();
+});
+
+test('on a phone, opening the send panel brings it into view', async ({ page, wslog, upstream }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const target = wslog.ctx.targets.add(`${upstream.url}/quiet`);
+  const app = await connectApp(wslog.proxyUrl(target));
+  for (let i = 0; i < 40; i++) app.send(`message ${i}`);
+  await page.goto(wslog.url);
+  await expect(page.locator('.table-row', { hasText: 'message 39' }).first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Send a message' })).toBeInViewport();
+  const overflow = await page.evaluate<number>('document.documentElement.scrollWidth - window.innerWidth');
+  expect(overflow).toBeLessThanOrEqual(0);
+  app.ws.close();
+});

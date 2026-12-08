@@ -57,11 +57,11 @@ export function TopBar() {
 
       {inCapture && (
         <div className="topbar-actions">
-          <OpenCaptureButton />
+          <OpenCaptureButton short="Open" />
         </div>
       )}
       {hasTraffic && !inCapture && <div className="topbar-actions">
-        <OpenCaptureButton />
+        <OpenCaptureButton short="Open" />
         <button type="button" className={`btn ${paused ? 'btn-warn' : ''}`} onClick={actions.togglePause}>
           {paused ? <IconPlay /> : <IconPause />}
           <span>{paused ? `Resume${heldCount ? ` (${heldCount})` : ''}` : 'Pause'}</span>

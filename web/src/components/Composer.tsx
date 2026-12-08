@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ConnectionInfo } from '../../../src/shared/protocol';
 import { api } from '../api/client';
 import { displayPath, shortId } from '../lib/format';
@@ -27,6 +27,12 @@ export function Composer({ draft }: { draft: ComposerDraft }) {
   const fallback = draft.connectionId !== undefined && chosen !== undefined && chosen.id !== draft.connectionId;
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
+  const panel = useRef<HTMLElement>(null);
+  // On a phone the panel opens below the table, out of sight; bring it into view.
+  // A block body: newer browsers return a Promise from scrollIntoView, and React would call it as the cleanup.
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   const send = async () => {
     if (!chosen || sending) return;
@@ -63,7 +69,7 @@ export function Composer({ draft }: { draft: ComposerDraft }) {
   };
 
   return (
-    <section className="composer" aria-label="Send a message">
+    <section className="composer" aria-label="Send a message" ref={panel}>
       <div className="composer-head">
         <h2>Send a message</h2>
         <label className="composer-field">
