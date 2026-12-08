@@ -34,21 +34,37 @@ export function createMasker(fields: readonly string[]): Masker {
     `(?<!\\\\)((\\\\{1,${MAX_ESCAPE_RUN}})"(?:${alternation})\\2"\\s*:\\s*)(\\2"(?:(?!\\2").)*\\2"|[^,}\\]\\s\\\\]+)`,
     'gi',
   );
+  // Masking can only change text that names a field, or that has a \u escape (JSON may spell a key that way).
+  // Most messages have neither, so they skip parsing and the patterns above.
+  const mayNameField = new RegExp(`${alternation}|\\\\u`, 'i');
+  /** Grows on every change, also inside nested masking, so a caller can tell whether its part changed. */
+  let changes = 0;
 
   function maskValue(value: unknown): unknown {
     if (isRawJson(value)) return value;
     if (Array.isArray(value)) return value.map(maskValue);
     if (value && typeof value === 'object') {
       const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value)) out[k] = isMasked(k) ? MASK : maskValue(v);
+      for (const [k, v] of Object.entries(value)) {
+        if (!isMasked(k)) out[k] = maskValue(v);
+        else {
+          if (v !== MASK) changes++;
+          out[k] = MASK;
+        }
+      }
       return out;
     }
     // Strings can carry secrets too: JSON-encoded payloads (echoes, envelopes) and URLs.
-    if (typeof value === 'string') return maskText(value);
+    if (typeof value === 'string') {
+      const masked = maskText(value);
+      if (masked !== value) changes++;
+      return masked;
+    }
     return value;
   }
 
   function maskText(input: string): string {
+    if (!mayNameField.test(input)) return input;
     const json = maskJson(input);
     if (json !== undefined) return json;
     return input
@@ -61,10 +77,10 @@ export function createMasker(fields: readonly string[]): Masker {
     const first = input.trimStart()[0];
     if (first !== '{' && first !== '[') return undefined;
     try {
-      const parsed = parseLossless(input);
-      const masked = JSON.stringify(maskValue(parsed));
+      const before = changes;
+      const masked = maskValue(parseLossless(input));
       // Keep the original formatting when nothing needed masking.
-      return masked === JSON.stringify(parsed) ? input : masked;
+      return changes === before ? input : JSON.stringify(masked);
     } catch {
       return undefined;
     }

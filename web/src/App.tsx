@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createMatcher, isEmptyFilter } from '../../src/shared/filter';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from './api/client';
 import { connectLive } from './api/live';
 import { CaptureBanner, loadCaptureFile } from './components/CaptureControls';
@@ -11,6 +10,7 @@ import { Sidebar } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
 import { TrafficTable } from './components/TrafficTable';
+import { filterMessages, type Filtered } from './lib/filtering';
 import { formatCount } from './lib/format';
 import { withLifecycle } from './lib/rows';
 import { actions, applyLiveEvent, showsTraffic, useStore } from './state/store';
@@ -95,7 +95,13 @@ function Traffic() {
     if (connectionId || targetId) void actions.loadOlder({ connectionId, targetId });
   }, [connectionId, targetId]);
 
-  const visible = useMemo(() => (isEmptyFilter(filter) ? messages : messages.filter(createMatcher(filter))), [messages, filter]);
+  // Each live batch only adds messages, so only those are checked against the filter.
+  const lastFiltered = useRef<Filtered>(undefined);
+  const visible = useMemo(() => {
+    const result = filterMessages(messages, filter, lastFiltered.current);
+    lastFiltered.current = { messages, filter, result };
+    return result;
+  }, [messages, filter]);
   // A target nobody has connected to yet gets the "connect your app" screen, not "no matches".
   const hasTraffic = useMemo(
     () => (filter.targetId ? messages.some((m) => m.targetId === filter.targetId) : messages.length > 0),
