@@ -6,7 +6,7 @@
 
 wslog is an open-source proxy that sits between your client and your WebSocket server, records every message, and streams it live to a browser dashboard.
 
-![wslog demo: live WebSocket traffic, a masked token, and search](https://raw.githubusercontent.com/hoysengleang/wslog/main/docs/demo.gif)
+![wslog demo: chaos mode holds server messages until the app's heartbeat times out and it reconnects, then a connection is cut (1006) and a message is sent to the app](https://raw.githubusercontent.com/hoysengleang/wslog/main/docs/demo.gif)
 
 ```bash
 npx wslog-proxy          # dashboard at http://localhost:4000
@@ -30,7 +30,7 @@ Path and query are passed through: `ws://127.0.0.1:4000/p/3f9a1c2b/chat?room=1` 
 | **Live traffic table** | Time, direction, size, connection, preview. Virtualized, stays fast with tens of thousands of rows |
 | **Detail pane** | Collapsible JSON tree, raw view, hex/base64 for binary, copy |
 | **Connections sidebar** | Status, close code, in/out counts, 30-second message-rate sparkline |
-| **Controls** | Pause/resume, search, filter by direction, connection, or target, clear, export JSON |
+| **Controls** | Pause/resume, search, filter by direction, connection, or target, clear, export JSON. Light and dark theme (follows your system, or pick one) |
 | **Send and resend** | Type a frame and send it into a live connection, to the server as if your app sent it, or to your app as if the server did. Resend any recorded message, edited or not. Text or binary (base64) |
 | **Chaos mode** | Per target: delay frames (with jitter, order kept), drop a share of them, or hold them until released. Dropped frames are still recorded and marked. Hold stalls the connection like a frozen network: wslog stops reading, so messages and pings wait in the network and ping-based heartbeats time out (held messages show up when released). Held both ways, nothing gets through; held one way, pings sent the other way are still answered. Delay and drop apply to messages, not to ping/pong. To make a connection die, cut it: both sockets are closed abruptly without a close frame (your app sees 1006), to test your app's reconnect |
 | **Open a capture** | Open a file saved with Export (button or drag and drop) to look through it later or on another machine. Read-only; live traffic resumes when you close it |
