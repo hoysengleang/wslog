@@ -95,3 +95,23 @@ test('on a phone, opening the send panel brings it into view', async ({ page, ws
   expect(overflow).toBeLessThanOrEqual(0);
   app.ws.close();
 });
+
+test('the theme button steps through System, Light, Dark and is remembered', async ({ page, wslog }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(wslog.url);
+  const root = page.locator('html');
+  const toggle = page.locator('.theme-toggle');
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await expect(toggle).toHaveAttribute('title', 'Theme: System. Click for Light.');
+
+  await toggle.click();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  await page.reload();
+  await expect(root).toHaveAttribute('data-theme', 'light');
+
+  await toggle.click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await toggle.click(); // back to System, which follows the OS
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveAttribute('data-theme', 'light');
+});

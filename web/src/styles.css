@@ -24,29 +24,28 @@
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #ffffff;
-    --bg-raised: #f6f8fa;
-    --bg-hover: #eef2f6;
-    --bg-active: #e3ecfa;
-    --border: #d8dee4;
-    --text: #1f2328;
-    --muted: #656d76;
-    --accent: #059669;
-    --accent-ink: #ffffff;
-    --out: #2f5fd0;
-    --out-bg: rgba(47, 95, 208, 0.08);
-    --in: #16803c;
-    --in-bg: rgba(22, 128, 60, 0.08);
-    --warn: #b45309;
-    --danger: #cf222e;
-    --json-key: #6d28d9;
-    --json-string: #0f7b3f;
-    --json-number: #b45309;
-    --json-bool: #be185d;
-  }
+/* Set by web/src/lib/theme.ts: the system's choice, or the one picked in the top bar. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-raised: #f6f8fa;
+  --bg-hover: #eef2f6;
+  --bg-active: #e3ecfa;
+  --border: #d8dee4;
+  --text: #1f2328;
+  --muted: #656d76;
+  --accent: #059669;
+  --accent-ink: #ffffff;
+  --out: #2f5fd0;
+  --out-bg: rgba(47, 95, 208, 0.08);
+  --in: #16803c;
+  --in-bg: rgba(22, 128, 60, 0.08);
+  --warn: #b45309;
+  --danger: #cf222e;
+  --json-key: #6d28d9;
+  --json-string: #0f7b3f;
+  --json-number: #b45309;
+  --json-bool: #be185d;
 }
 
 * {
@@ -421,6 +420,22 @@ h1 {
   display: flex;
   gap: 6px;
   margin-left: auto;
+}
+
+.theme-toggle {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.theme-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.topbar-actions + .theme-toggle {
+  margin-left: 0;
 }
 
 .banner {

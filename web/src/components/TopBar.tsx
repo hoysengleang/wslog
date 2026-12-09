@@ -5,7 +5,8 @@ import { useProxyUrl } from '../hooks/useProxyUrl';
 import { actions, showsTraffic, store, useStore } from '../state/store';
 import { OpenCaptureButton } from './CaptureControls';
 import { CopyButton } from './CopyButton';
-import { IconDownload, IconPause, IconPlay, IconShare, IconTrash } from './icons';
+import { setThemeChoice, themeChoice, type ThemeChoice } from '../lib/theme';
+import { IconDownload, IconMonitor, IconMoon, IconPause, IconPlay, IconShare, IconSun, IconTrash } from './icons';
 import { ShareDialog } from './ShareDialog';
 
 export function TopBar() {
@@ -88,8 +89,39 @@ export function TopBar() {
           </button>
         )}
       </div>}
+      <ThemeToggle />
       {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
     </header>
   );
 }
 
+
+const THEMES: { choice: ThemeChoice; label: string; icon: typeof IconSun }[] = [
+  { choice: 'system', label: 'System', icon: IconMonitor },
+  { choice: 'light', label: 'Light', icon: IconSun },
+  { choice: 'dark', label: 'Dark', icon: IconMoon },
+];
+
+/** One button that steps through System → Light → Dark. */
+function ThemeToggle() {
+  const [choice, setChoice] = useState(themeChoice);
+  const index = THEMES.findIndex((t) => t.choice === choice);
+  const current = THEMES[index]!;
+  const next = THEMES[(index + 1) % THEMES.length]!;
+  const Icon = current.icon;
+  const title = `Theme: ${current.label}. Click for ${next.label}.`;
+  return (
+    <button
+      type="button"
+      className="btn theme-toggle"
+      title={title}
+      aria-label={title}
+      onClick={() => {
+        setThemeChoice(next.choice);
+        setChoice(next.choice);
+      }}
+    >
+      <Icon />
+    </button>
+  );
+}
