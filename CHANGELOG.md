@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Light and dark theme switch** in the top bar. It steps through System, Light and Dark; the choice is remembered in the browser, and System follows the OS setting as before.
+
 ## 0.2.0
 
 ### Added
